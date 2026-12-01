@@ -151,7 +151,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
         }
 
         if (in_array($message->type, ['image', 'video', 'audio', 'document', 'sticker'], true)) {
-            $mediaId = $message->metadata['media_id'] ?? null;
+            $mediaId = $message->metadata['media_id'] ?? $message->media_url;
 
             if (! $mediaId) {
                 throw new InvalidArgumentException('Media message is missing the uploaded media ID.');

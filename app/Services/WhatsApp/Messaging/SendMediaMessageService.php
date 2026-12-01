@@ -48,8 +48,9 @@ class SendMediaMessageService
             'recipient_type' => 'individual',
                 'to' => Phone::normalize($to),
             'type' => $type,
+            // Either a media ID from the upload API or a public HTTPS link.
             $type => array_merge(
-                ['id' => $mediaId],
+                str_starts_with($mediaId, 'http') ? ['link' => $mediaId] : ['id' => $mediaId],
                 $options
             ),
         ];

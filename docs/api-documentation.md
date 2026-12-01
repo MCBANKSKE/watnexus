@@ -1,193 +1,163 @@
-# WatNexus WhatsApp API Documentation
+# WatNexus API (v1)
 
-**Base URL:** `https://{your-domain}/api/v1`
-**Authentication:** `Authorization: Bearer {prefix}.{secret}` or `X-API-Key: {prefix}.{secret}`
+Send WhatsApp OTPs, notifications and campaigns from your own system.
 
-> Webhook endpoints are NOT authenticated via API key — secured via HMAC signature verification.
+- **Base URL:** `https://app.example.com/api/v1`
+- **Authentication:** create a key in the dashboard (*Developers → API Keys*) and send it as `Authorization: Bearer wax_xxxxxxxxxxxx.yyyyyyyy` (or the `X-API-Key` header).
+- **Phone numbers:** international format; `+254 712 345 678`, `254712345678` and `00254712345678` are all accepted and stored as `254712345678`.
+- **Responses:** `{"success": true, "message": "...", "data": {...}}`; errors: `{"success": false, "message": "...", "errors": {...}}`.
 
-## Endpoints Overview
+## Quick start
 
-| Method | Path | Auth | Permission |
-|--------|------|------|------------|
-| GET | `/status` | None | — |
-| POST | `/webhooks/whatsapp` | HMAC | — |
-| GET | `/webhooks/whatsapp` | HMAC | — |
-| POST | `/messages/send` | API Key | `messages.send` |
-| POST | `/messages/send-media` | API Key | `messages.send` |
-| GET | `/messages/{message}` | API Key | `messages.read` |
-| POST | `/otp/generate` | API Key | `otp.generate` |
-| POST | `/otp/verify` | API Key | `otp.verify` |
-| GET | `/templates` | API Key | `templates.read` |
-| POST | `/templates` | API Key | `templates.create` |
-| GET | `/templates/{template}` | API Key | `templates.read` |
-| GET | `/contacts` | API Key | `contacts.read` |
-| POST | `/contacts` | API Key | `contacts.create` |
-| GET | `/campaigns` | API Key | `campaigns.read` |
-| POST | `/campaigns` | API Key | `campaigns.create` |
-| GET | `/campaigns/{campaign}` | API Key | `campaigns.read` |
-| PUT | `/campaigns/{campaign}` | API Key | `campaigns.create` |
-| DELETE | `/campaigns/{campaign}` | API Key | `campaigns.create` |
-| POST | `/campaigns/{campaign}/send` | API Key | `campaigns.send` |
-| GET | `/campaigns/{campaign}/recipients` | API Key | `campaigns.read` |
+```bash
+# 1. Send an OTP (uses your approved Authentication template)
+curl -X POST https://app.example.com/api/v1/otp/generate \
+  -H "Authorization: Bearer $WATNEXUS_KEY" -H "Content-Type: application/json" \
+  -d '{"to": "+254712345678"}'
 
-## Webhook Endpoints
-
-### POST `/webhooks/whatsapp`
-Receive webhook events from Meta (status updates and inbound messages).
-
-**Security:** `X-Hub-Signature-256` HMAC verification against `WHATSAPP_APP_SECRET`.
-
-**Response (200):**
-```json
-{ "success": true, "received": 1 }
+# 2. Verify what the user typed
+curl -X POST https://app.example.com/api/v1/otp/verify \
+  -H "Authorization: Bearer $WATNEXUS_KEY" -H "Content-Type: application/json" \
+  -d '{"reference": "otp_abc123...", "code": "482913"}'
 ```
 
-### GET `/webhooks/whatsapp`
-Meta's webhook subscription verification handshake.
+## OTP
 
-**Query Params:** `hub_mode=subscribe`, `hub_verify_token={token}`, `hub_challenge={challenge}`
+### POST `/otp/generate`
+Permission `otp.generate`. Limited to 20 requests/min per company and 5 codes per phone number per 10 minutes.
 
-**Response (200):** Plain text `{challenge}`
+| Field | Type | Notes |
+|---|---|---|
+| `to` | string, required | Recipient number |
+| `length` | int 4–8 | Default 6 |
+| `expires_in_minutes` | int 1–60 | Default 5 |
+| `template_name` | string | Defaults to your approved **authentication** template |
+| `language` | string | Prefer a template in this language, e.g. `en` |
+| `phone_number_id` | string | Sender (our ID or Meta's phone number ID); defaults to your default sender |
 
-## Message Endpoints
+`201` → `{"reference": "otp_…", "to": "254712345678", "expires_at": "…", "message_id": 42, "delivery_status": "sent"}`
+Errors: `422` (no approved template / no connected number), `429` (too many codes), `502` (WhatsApp rejected the message — see `message`).
+Requesting a new code cancels the previous pending code for that number.
 
-### POST `/messages/send`
-Queue a text message for delivery.
+### POST `/otp/verify`
+Permission `otp.verify`. Send `code` with either `reference` or `to` (verifies the latest code sent to that number).
 
-**Request:**
+`200` → `{"verified": true}`
+`400` → `{"message": "Incorrect code.", "errors": {"status": "pending", "attempts_remaining": 4}}` — status is one of `pending`, `expired`, `verified` (already used), `failed` (too many attempts), `cancelled`, `not_found`.
+
+## Messages
+
+All send endpoints return `202` with the message (`id`, `status`, …) and deliver in the background. Optional on every send: `phone_number_id` (sender) and `reference` (your own ID, echoed back in webhooks).
+
+### POST `/messages/send-template` — use for notifications
+Works at any time (no 24-hour window). Permission `messages.send`.
+
 ```json
-{ "to": "+254700000000", "message": "Hello!", "name": "John", "wa_id": "254700000000" }
+{
+  "to": "254712345678",
+  "template": "order_shipped",
+  "language": "en",
+  "variables": ["Jane", "A-1001"],
+  "header_media_url": "https://example.com/invoice.pdf",
+  "button_params": ["A-1001"],
+  "reference": "order-1001"
+}
 ```
-**Response (202):**
-```json
-{ "success": true, "message": "Message queued for delivery.", "data": { "id": 1, "status": "queued" } }
-```
+`variables` fill `{{1}}`, `{{2}}`… in the body. `header_media_url` is required only for image/video/document headers; `button_params` only for dynamic URL / coupon buttons. Advanced: pass raw Meta `components` instead.
+
+### POST `/messages/send` — free-form text
+`{"to": "254712345678", "message": "Thanks for your order!", "preview_url": false}`
+Only delivered if the customer messaged you in the last 24 hours.
 
 ### POST `/messages/send-media`
-Upload media to Meta and queue a media message.
+`{"to": "…", "type": "image|video|audio|document|sticker", "media_url": "https://…", "caption": "…", "filename": "invoice.pdf"}` (24-hour window applies).
 
-**Request:**
+### GET `/messages/{id}`
+Permission `messages.read`. Returns status (`queued`, `sending`, `sent`, `delivered`, `read`, `failed`), timestamps, `error` and status `history`.
+
+### GET `/phone-numbers`
+Permission `messages.read`. Your sender numbers with `status`, `is_default`, quality rating and messaging tier.
+
+## Webhooks to your system
+
+Set a URL and secret under *Developers → API Keys → Webhook settings*. We `POST` JSON for each event:
+
+| `event` | When |
+|---|---|
+| `message.sent` / `message.delivered` / `message.read` | Delivery progress of messages you sent |
+| `message.failed` | WhatsApp could not deliver (`data.error` explains why) |
+| `message.received` | A customer sent you a message |
+
 ```json
 {
-  "to": "+254700000000",
-  "type": "image",
-  "media_url": "https://example.com/image.jpg",
-  "caption": "Here is your image"
-}
-```
-Supported types: `image`, `video`, `audio`, `document`, `sticker`
-**Response (202):**
-```json
-{ "success": true, "message": "Media message queued for delivery.", "data": { "id": 1, "status": "queued", "media_id": "123456789" } }
-```
-
-### GET `/messages/{message}`
-Retrieve a message with its status history.
-
-## OTP Endpoints
-
-### POST `/otp/generate` — 20 requests/min
-**Request:** `{ "phone": "+254700000000", "channel": "sms", "expires_in_minutes": 10 }`
-
-### POST `/otp/verify` — 20 requests/min
-**Request:** `{ "phone": "+254700000000", "code": "123456" }`
-
-## Template Endpoints
-
-### GET `/templates`
-List the company's message templates.
-
-### POST `/templates`
-Create a new template as a draft.
-
-**Request:**
-```json
-{
-  "name": "welcome_message",
-  "language": "en",
-  "category": "utility",
-  "body": "Welcome to {{1}}!",
-  "header": { "type": "text", "text": "Welcome" },
-  "footer": "Powered by WatNexus",
-  "buttons": [{ "type": "reply", "text": "Get Started", "value": "get_started" }],
-  "variables": [{ "key": "1", "value": "MyCompany" }]
+  "event": "message.delivered",
+  "created_at": "2026-12-01T10:00:00+00:00",
+  "data": {
+    "id": 42, "whatsapp_message_id": "wamid.HBgM…", "direction": "outbound", "type": "template",
+    "status": "delivered", "from": "254700000000", "to": "254712345678", "contact_name": "Jane",
+    "body": "Hi Jane, order A-1001 has shipped.", "reference": "order-1001",
+    "otp_reference": null, "campaign_id": null, "error": null
+  }
 }
 ```
 
-### GET `/templates/{template}`
-Get a single template.
+Verify the `X-WatNexus-Signature` header: `sha256=` + HMAC-SHA256 of the raw body with your webhook secret. Respond with any 2xx; failed deliveries are retried up to 5 times with back-off.
 
-## Contact Endpoints
+```php
+$expected = 'sha256='.hash_hmac('sha256', file_get_contents('php://input'), $secret);
+if (! hash_equals($expected, $_SERVER['HTTP_X_WATNEXUS_SIGNATURE'] ?? '')) { http_response_code(401); exit; }
+```
 
-### GET `/contacts`
-List contacts (paginated, 50/page).
+## Templates
 
-### POST `/contacts`
-Create or update a contact (upsert on phone).
+- `GET /templates` (`templates.read`) — list with `status` (`draft`, `pending`, `approved`, `rejected`, `paused`, `disabled`).
+- `GET /templates/{id}`
+- `POST /templates` (`templates.create`) — creates a local draft: `name`, `language`, `category` (`marketing|utility|authentication`), `body`, optional `header`, `footer`, `buttons`, `variables` (sample values). Submit it to Meta from the dashboard.
 
-## Campaign Endpoints
+## Contacts
 
-### GET `/campaigns`
-List campaigns (paginated, 25/page).
+- `GET /contacts` (`contacts.read`) — paginated (`?page=`).
+- `POST /contacts` (`contacts.create`) — create or update by phone: `phone`, `name`, `email`, `status` (`active|blocked|archived`; blocked contacts are skipped by campaigns), `contact_list_ids`.
 
-### POST `/campaigns`
-Create a new draft campaign.
+## Campaigns (bulk messaging)
 
-**Request:**
+- `POST /campaigns` (`campaigns.create`)
+
 ```json
 {
-  "name": "Monthly Newsletter",
-  "description": "Monthly update",
-  "message_template_id": 1,
-  "contact_ids": [1, 2],
-  "contact_list_ids": [1],
-  "scheduled_at": "2026-08-15T10:00:00Z"
+  "name": "Black Friday",
+  "message_template_id": 12,
+  "template_variables": ["{{contact.first_name}}", "BF20"],
+  "contact_list_ids": [3],
+  "contact_ids": [10, 11],
+  "phone_number_id": 1,
+  "scheduled_at": "2026-12-05T09:00:00+03:00"
 }
 ```
+Personalisation tokens: `{{contact.name}}`, `{{contact.first_name}}`, `{{contact.phone}}`, `{{contact.email}}`. With `scheduled_at` the campaign is `scheduled` and sends automatically.
 
-### GET `/campaigns/{campaign}`
-Get a campaign with statistics (counts + associated messages).
+- `POST /campaigns/{id}/send` (`campaigns.send`) — `202`; recipients are de-duplicated and queued in the background.
+- `GET /campaigns`, `GET /campaigns/{id}` — counters: `total_recipients`, `queued_count`, `sent_count`, `delivered_count`, `read_count`, `failed_count`.
+- `GET /campaigns/{id}/recipients` — per-recipient `status`, timestamps and `error_message`.
+- `PUT /campaigns/{id}`, `DELETE /campaigns/{id}` — only while `draft`/`scheduled`.
 
-### PUT `/campaigns/{campaign}`
-Update a draft/scheduled campaign.
+## Errors and limits
 
-### DELETE `/campaigns/{campaign}`
-Delete a draft/scheduled campaign.
+| Status | Meaning |
+|---|---|
+| 400 | Invalid OTP / bad request |
+| 401 | Missing, invalid, revoked or expired API key |
+| 403 | Key lacks the permission, or request IP not allowed |
+| 404 | Not found (or belongs to another company) |
+| 409 | Campaign state does not allow the action |
+| 422 | Validation error, or setup missing (no connected number / approved template) |
+| 429 | Rate limited |
+| 502 | WhatsApp rejected the OTP message |
 
-### POST `/campaigns/{campaign}/send`
-Execute a campaign — dispatches messages to all recipients via queue.
+General limit: 120 requests/min per company.
 
-### GET `/campaigns/{campaign}/recipients`
-List campaign recipients with per-recipient delivery status (paginated, 50/page).
+**Permissions:** `messages.send`, `messages.read`, `otp.generate`, `otp.verify`, `templates.read`, `templates.create`, `contacts.read`, `contacts.create`, `campaigns.read`, `campaigns.create`, `campaigns.send`, or `*` (full access).
 
-## General Endpoints
+## Meta → WatNexus webhook (platform)
 
-### GET `/status`
-Health check — no authentication required.
-
-**Response (200):**
-```json
-{ "success": true, "message": "API is healthy.", "data": { "service": "watnexus-api", "version": "v1" } }
-```
-
-## Error Responses
-
-| Code | Message | Description |
-|------|---------|-------------|
-| 401 | `Missing API key.` / `Invalid or inactive API key.` | Authentication required |
-| 403 | `This API key is not allowed from your IP address.` / `This API key does not have the required permission.` | Insufficient permissions |
-| 404 | `Resource not found.` / `Campaign not found.` | Record not found |
-| 409 | `No connected WhatsApp phone number...` / `Cannot delete a campaign that is currently running.` / `Cannot modify a campaign that has already started...` | State conflict |
-| 422 | `The given data was invalid.` | Validation failed |
-| 429 | `Too many requests. Please slow down.` | Rate limited |
-
-## Rate Limits
-
-| Tier | Limit | Scope |
-|------|-------|-------|
-| API | 120 requests/min | Per company |
-| OTP | 20 requests/min | Per company |
-
-## Available Permissions
-
-`'-'`, `messages.send`, `messages.read`, `otp.generate`, `otp.verify`, `templates.create`, `templates.read`, `contacts.create`, `contacts.read`, `campaigns.create`, `campaigns.read`, `campaigns.send`
+`GET|POST /webhooks/whatsapp` is called by Meta, not by you; see [whatsapp-cloud-setup.md](whatsapp-cloud-setup.md).

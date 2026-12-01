@@ -23,7 +23,8 @@ class GenerateOtpRequest extends FormRequest
     {
         return [
             'to' => ['required', 'string', 'min:6', 'max:20'],
-            'phone_number_id' => ['nullable', 'integer'],
+            'phone_number_id' => ['nullable', 'string', 'max:64'],
+            'language' => ['nullable', 'string', 'max:10'],
             'length' => ['nullable', 'integer', 'min:4', 'max:8'],
             'expires_in_minutes' => ['nullable', 'integer', 'min:1', 'max:60'],
             'template_name' => ['nullable', 'string', 'max:255'],

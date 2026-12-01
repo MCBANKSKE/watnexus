@@ -70,16 +70,23 @@ Route::prefix('v1')
                 Route::post('send-media', 'storeMedia')
                     ->middleware('api.key.permission:messages.send')
                     ->name('api.v1.messages.store-media');
+                Route::post('send-template', 'storeTemplate')
+                    ->middleware('api.key.permission:messages.send')
+                    ->name('api.v1.messages.store-template');
                 Route::get('{message}', 'show')
                     ->middleware('api.key.permission:messages.read')
                     ->name('api.v1.messages.show');
             });
 
+        Route::get('phone-numbers', [\App\Http\Controllers\Api\V1\PhoneNumberController::class, 'index'])
+            ->middleware('api.key.permission:messages.read')
+            ->name('api.v1.phone-numbers.index');
+
         Route::prefix('otp')
             ->controller(OtpController::class)
             ->group(function () {
                 Route::post('generate', 'generate')
-                    ->middleware('api.key.permission:otp.generate')
+                    ->middleware(['api.key.permission:otp.generate', 'throttle:otp'])
                     ->name('api.v1.otp.generate');
                 Route::post('verify', 'verify')
                     ->middleware('api.key.permission:otp.verify')

@@ -92,6 +92,10 @@ class MessageStatusService
 
         app(CampaignStatsService::class)->syncForMessage($message);
 
+        if (in_array($status, ['sent', 'delivered', 'read', 'failed'], true)) {
+            \App\Jobs\ForwardEventToCompanyWebhookJob::dispatchFor($message, 'message.'.$status);
+        }
+
         return true;
     }
 

@@ -11,18 +11,18 @@ class SendMessageMediaRequest extends FormRequest
         return true;
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     public function rules(): array
     {
         return [
             'to' => ['required', 'string', 'min:6', 'max:20'],
             'type' => ['required', 'string', 'in:image,video,audio,document,sticker'],
-            'media_url' => ['required', 'url', 'max:2048'],
+            'media_url' => ['required', 'url:https,http', 'max:2048'],
             'caption' => ['nullable', 'string', 'max:3000'],
+            'filename' => ['nullable', 'string', 'max:255'],
             'name' => ['nullable', 'string', 'max:255'],
             'wa_id' => ['nullable', 'string', 'max:32'],
+            'phone_number_id' => ['nullable', 'string', 'max:64'],
+            'reference' => ['nullable', 'string', 'max:255'],
         ];
     }
 }

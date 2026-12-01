@@ -22,7 +22,8 @@ class VerifyOtpRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'reference' => ['required', 'string', 'max:60'],
+            'reference' => ['required_without:to', 'nullable', 'string', 'max:60'],
+            'to' => ['required_without:reference', 'nullable', 'string', 'min:6', 'max:20'],
             'code' => ['required', 'string', 'min:4', 'max:10'],
         ];
     }

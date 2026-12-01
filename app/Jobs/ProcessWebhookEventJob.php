@@ -90,6 +90,13 @@ class ProcessWebhookEventJob implements ShouldQueue
      */
     protected function dispatchType(array $value, MessageStatusService $statusService): void
     {
+        // Template approved / rejected / paused by Meta.
+        if (isset($value['message_template_id'], $value['event'])) {
+            $this->handleTemplateStatus($value);
+
+            return;
+        }
+
         if (! empty($value['statuses'])) {
             foreach ($value['statuses'] as $status) {
                 $this->handleStatusUpdate($status, $statusService);
@@ -118,7 +125,7 @@ class ProcessWebhookEventJob implements ShouldQueue
             return;
         }
 
-        $message = Message::query()
+        $message = Message::withoutGlobalScopes()
             ->where('whatsapp_message_id', $whatsappMessageId)
             ->first();
 
@@ -164,7 +171,7 @@ class ProcessWebhookEventJob implements ShouldQueue
             Contact::withoutGlobalScopes()->whereKey($conversation->contact_id)->update(['whatsapp_name' => $profileName]);
         }
 
-        $message = Message::firstOrCreate(
+        $message = Message::withoutGlobalScopes()->firstOrCreate(
             ['whatsapp_message_id' => $inbound['id'] ?? null],
             [
                 'company_id' => $phoneNumber->company_id,
@@ -184,6 +191,8 @@ class ProcessWebhookEventJob implements ShouldQueue
             return;
         }
 
+        ForwardEventToCompanyWebhookJob::dispatchFor($message, 'message.received');
+
         $conversation->updateQuietly([
             'last_message' => $message->body,
             'last_message_at' => now(),
@@ -197,7 +206,7 @@ class ProcessWebhookEventJob implements ShouldQueue
         $phoneNumberId = $value['metadata']['phone_number_id'] ?? null;
 
         return $phoneNumberId
-            ? WhatsAppPhoneNumber::query()
+            ? WhatsAppPhoneNumber::withoutGlobalScopes()
                 ->where('phone_number_id', $phoneNumberId)
                 ->first()
             : null;
@@ -230,7 +239,7 @@ class ProcessWebhookEventJob implements ShouldQueue
             ]);
         }
 
-        return Conversation::query()->firstOrCreate(
+        return Conversation::withoutGlobalScopes()->firstOrCreate(
             [
                 'company_id' => $phoneNumber->company_id,
                 'whatsapp_phone_number_id' => $phoneNumber->id,
@@ -268,5 +277,29 @@ class ProcessWebhookEventJob implements ShouldQueue
                 ?? null,
             default => null,
         };
+    }
+
+    /**
+     * Apply a message_template_status_update webhook.
+     *
+     * @param  array<string, mixed>  $value
+     */
+    protected function handleTemplateStatus(array $value): void
+    {
+        $status = match (strtoupper((string) $value['event'])) {
+            'APPROVED' => 'approved',
+            'REJECTED' => 'rejected',
+            'PAUSED' => 'paused',
+            'DISABLED', 'PENDING_DELETION', 'ARCHIVED' => 'disabled',
+            default => 'pending',
+        };
+
+        \App\Models\MessageTemplate::withoutGlobalScopes()
+            ->where('whatsapp_template_id', (string) $value['message_template_id'])
+            ->update([
+                'status' => $status,
+                'rejection_reason' => ($value['reason'] ?? 'NONE') !== 'NONE' ? $value['reason'] : null,
+                'synced_at' => now(),
+            ]);
     }
 }
