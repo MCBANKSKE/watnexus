@@ -55,18 +55,18 @@
 
     <div class="page">
         <nav id="nav">
-            <div class="brand"><img src="{{ asset('assets/img/favicon.png') }}" alt="WatNexus" class="brand-mark">WatNexus</div>
+            <a href="{{ route('home') }}" class="brand" style="text-decoration:none;color:inherit"><img src="{{ asset('assets/img/favicon.png') }}" alt="WatNexus" class="brand-mark">WatNexus</a>
             <div class="nav-links">
-                <a href="#why-nexus">Why Nexus</a>
-                <a href="#features">Features</a>
-                <a href="#testimonials">Success Stories</a>
-                <a href="#faq">FAQ</a>
+                <a href="{{ route('home') }}#how-it-works">How it works</a>
+                <a href="{{ route('home') }}#features">Features</a>
+                <a href="{{ route('docs.index') }}">Docs</a>
+                <a href="{{ route('home') }}#faq">FAQ</a>
             </div>
             <div style="display:flex; align-items:center; gap:12px;">
                 <button id="theme-toggle" class="theme-toggle" aria-label="Toggle theme" title="Toggle dark / light mode">
                     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
                 </button>
-                <a href="/login" class="nav-cta">Start Free Trial</a>
+                <a href="{{ route('register') }}" class="nav-cta">Start Free Trial</a>
             </div>
         </nav>
 
@@ -91,10 +91,10 @@
                     <div class="footer-section">
                         <h4>Product</h4>
                         <ul class="footer-links">
-                            <li><a href="#why-nexus">Why Nexus</a></li>
-                            <li><a href="#features">Features</a></li>
-                            <li><a href="#testimonials">Success Stories</a></li>
-                            <li><a href="#faq">FAQ</a></li>
+                            <li><a href="{{ route('home') }}#how-it-works">How it works</a></li>
+                            <li><a href="{{ route('home') }}#features">Features</a></li>
+                            <li><a href="{{ route('home') }}#developers">Developers</a></li>
+                            <li><a href="{{ route('home') }}#faq">FAQ</a></li>
                         </ul>
                     </div>
                     
@@ -104,16 +104,16 @@
                             <li><a href="#">About Us</a></li>
                             <li><a href="#">Careers</a></li>
                             <li><a href="#">Blog</a></li>
-                            <li><a href="#">Contact</a></li>
+                            <li><a href="{{ route('contact') }}">Contact</a></li>
                         </ul>
                     </div>
                     
                     <div class="footer-section">
                         <h4>Support</h4>
                         <ul class="footer-links">
-                            <li><a href="#">Help Center</a></li>
-                            <li><a href="#">Documentation</a></li>
-                            <li><a href="#">API Reference</a></li>
+                            <li><a href="{{ route('docs.index') }}">Help Center</a></li>
+                            <li><a href="{{ route('docs.index') }}">Documentation</a></li>
+                            <li><a href="{{ route('docs.show', 'api-reference') }}">API Reference</a></li>
                             <li><a href="#">Status</a></li>
                         </ul>
                     </div>
@@ -132,7 +132,7 @@
                 
                 <div class="footer-bottom">
                     <div class="footer-copyright">
-                        <span>&copy; 2024 WatNexus. All rights reserved.</span>
+                        <span>&copy; {{ date('Y') }} WatNexus. All rights reserved.</span>
                     </div>
                     <div class="footer-built">
                         <span>Built for Global Businesses</span>

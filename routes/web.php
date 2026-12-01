@@ -17,6 +17,12 @@ Route::get('/', function () {
     return view('welcome');
 })->name('home');
 
+// Documentation
+Route::get('/docs', [\App\Http\Controllers\DocsController::class, 'index'])->name('docs.index');
+Route::get('/docs/{page}', [\App\Http\Controllers\DocsController::class, 'show'])
+    ->where('page', '[a-z0-9-]+')
+    ->name('docs.show');
+
 Route::get('/contact', function () {
     return view('contact');
 })->name('contact');
