@@ -31,7 +31,7 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->authGuard('web')
             ->authMiddleware([
-                'web',
+                \App\Http\Middleware\CheckCompanySetup::class,
                 Authenticate::class,
                 EnsureEmailIsVerified::class,
                 \App\Http\Middleware\VerifyRole::class . ':admin',

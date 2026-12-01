@@ -7,7 +7,8 @@ use App\Models\Country;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Log;
+use Spatie\Permission\Models\Role;
 
 class CompanySetupController extends Controller
 {
@@ -15,8 +16,8 @@ class CompanySetupController extends Controller
     {
         $user = Auth::user();
 
-        if ($user->companies()->exists()) {
-            return redirect()->route('filament.admin.auth.login')->with('info', 'You already have a company configured.');
+        if (! $user->needsCompanySetup()) {
+            return redirect('/admin')->with('info', 'You already have a company configured.');
         }
 
         $countries = Country::orderBy('name')->get();
@@ -24,26 +25,31 @@ class CompanySetupController extends Controller
         return view('company-setup', compact('countries', 'user'));
     }
 
+    /**
+     * Create the company, attach the current user as its admin and
+     * promote them from "pending_company_setup" to "admin".
+     */
     public function storeCompanySetup(Request $request)
     {
         $user = Auth::user();
 
-        if ($user->companies()->exists()) {
-            return redirect()->route('filament.admin.auth.login')->with('info', 'You already have a company configured.');
+        if (! $user->needsCompanySetup()) {
+            return redirect('/admin')->with('info', 'You already have a company configured.');
         }
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255'],
-            'phone' => ['required', 'string', 'max:20'],
+            'phone' => ['nullable', 'string', 'max:20'],
             'website' => ['nullable', 'url', 'max:255'],
             'registration_number' => ['nullable', 'string', 'max:255'],
             'tax_number' => ['nullable', 'string', 'max:255'],
             'logo_path' => ['nullable', 'image', 'max:2048'],
-            'address' => ['required', 'string', 'max:500'],
-            'country_id' => ['required', 'exists:countries,id'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'country_id' => ['nullable', 'exists:countries,id'],
             'city_id' => ['nullable', 'exists:cities,id'],
             'currency_id' => ['nullable', 'exists:countries,id'],
+            'timezone' => ['nullable', 'timezone'],
         ]);
 
         try {
@@ -57,34 +63,43 @@ class CompanySetupController extends Controller
                 $company = Company::create([
                     'name' => $validated['name'],
                     'email' => $validated['email'],
-                    'phone' => $validated['phone'],
-                    'website' => $validated['website'],
-                    'registration_number' => $validated['registration_number'],
-                    'tax_number' => $validated['tax_number'],
+                    'phone' => $validated['phone'] ?? null,
+                    'website' => $validated['website'] ?? null,
+                    'registration_number' => $validated['registration_number'] ?? null,
+                    'tax_number' => $validated['tax_number'] ?? null,
                     'logo' => $logoPath,
-                    'address' => $validated['address'],
-                    'country_id' => $validated['country_id'],
+                    'address' => $validated['address'] ?? null,
+                    'country_id' => $validated['country_id'] ?? null,
                     'city_id' => $validated['city_id'] ?? null,
                     'currency_id' => $validated['currency_id'] ?? null,
+                    'timezone' => $validated['timezone'] ?? config('app.timezone', 'UTC'),
+                    'status' => 'active',
                 ]);
 
                 $user->attachToCompany($company, 'admin');
+
+                // The account owner administers the company.
+                $user->forceFill(['is_superadmin' => true])->save();
+                if ($user->hasRole('pending_company_setup')) {
+                    $user->removeRole('pending_company_setup');
+                }
+                $user->assignRole([
+                    Role::findOrCreate('admin', 'web'),
+                    Role::findOrCreate('company_admin', 'web'),
+                ]);
             });
+        } catch (\Throwable $e) {
+            Log::error('Company setup failed', ['user' => $user->id, 'error' => $e->getMessage()]);
 
-            if (! $user->hasVerifiedEmail()) {
-                $user->sendEmailVerificationNotification();
-
-                return redirect()->route('verification.notice')->with('status', 'verification-link-sent');
-            }
-
-            return redirect()->route('filament.admin.pages.dashboard')->with('success', 'Company setup completed successfully! Welcome to your dashboard.');
-
-        } catch (\Exception $e) {
-            $debug = config('app.debug')
-                ? ' Error: '.$e->getMessage().' in '.$e->getFile().':'.$e->getLine()
-                : '';
-
-            return back()->withInput()->with('error', 'There was an error setting up your company. Please try again.'.$debug);
+            return back()->withInput()->with('error', 'There was an error setting up your company. Please try again.');
         }
+
+        if (! $user->hasVerifiedEmail()) {
+            $user->sendEmailVerificationNotification();
+
+            return redirect()->route('verification.notice')->with('status', 'verification-link-sent');
+        }
+
+        return redirect('/admin')->with('success', 'Company setup completed! Next step: connect your WhatsApp number.');
     }
 }

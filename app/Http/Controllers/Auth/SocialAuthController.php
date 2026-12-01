@@ -70,11 +70,11 @@ class SocialAuthController extends Controller
                 ]);
             });
 
-            $user->assignRole('admin');
+            $user->assignRole(\Spatie\Permission\Models\Role::findOrCreate('pending_company_setup', 'web'));
 
             Auth::login($user);
 
-            return redirect()->route('company.setup');
+            return redirect()->route('company.setup.index');
         }
 
         // Link the Google identity to a pre-existing password account if needed.
@@ -106,8 +106,8 @@ class SocialAuthController extends Controller
         }
 
         // Users without a company must complete onboarding first.
-        if (! $user->companies()->exists()) {
-            return redirect()->route('company.setup');
+        if ($user->needsCompanySetup()) {
+            return redirect()->route('company.setup.index');
         }
 
         if ($user->is_superadmin) {

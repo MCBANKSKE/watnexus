@@ -23,8 +23,13 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail
     {
         return match ($panel->getId()) {
             'super-admin' => $this->isSuperAdmin(),
-            'admin' => $this->is_superadmin
-                || $this->companies()->wherePivot('is_active', true)->exists(),
+            // Users still onboarding are let through so CheckCompanySetup
+            // can redirect them to /company-setup instead of a 403.
+            'admin' => ! $this->isSuperAdmin() && (
+                $this->is_superadmin
+                || $this->hasRole('pending_company_setup')
+                || $this->companies()->wherePivot('is_active', true)->exists()
+            ),
             default => false,
         };
     }
@@ -107,6 +112,26 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail
                 'is_active',
             ])
             ->withTimestamps();
+    }
+
+    /**
+     * The company this user is currently working in (first active membership).
+     */
+    public function activeCompany(): ?Company
+    {
+        return $this->companies()
+            ->wherePivot('is_active', true)
+            ->orderBy('companies.id')
+            ->first();
+    }
+
+    /**
+     * Whether the user still needs to create (or be attached to) a company.
+     */
+    public function needsCompanySetup(): bool
+    {
+        return ! $this->isSuperAdmin()
+            && ! $this->companies()->wherePivot('is_active', true)->exists();
     }
 
     /**

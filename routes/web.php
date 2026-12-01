@@ -85,7 +85,7 @@ Route::post('logout', [LoginController::class, 'logout'])->name('logout');
 // Company Setup Routes (authenticated)
 Route::middleware(['auth'])->group(function () {
     Route::get('/company-setup', [CompanySetupController::class, 'showCompanySetupForm'])
-        ->name('company.setup');
+        ->name('company.setup.index');
     Route::post('/company-setup', [CompanySetupController::class, 'storeCompanySetup'])
         ->name('company.setup.store');
 });

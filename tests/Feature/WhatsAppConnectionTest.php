@@ -33,7 +33,7 @@ class WhatsAppConnectionTest extends TestCase
         $this->assertSame('sensitive-system-user-token', $account->access_token);
         $this->assertStringNotContainsString(
             'sensitive-system-user-token',
-            (string) WhatsAppAccount::query()->value('access_token')
+            (string) \Illuminate\Support\Facades\DB::table('whatsapp_accounts')->value('access_token')
         );
 
         $updated = app(ConnectWhatsAppService::class)->handle(
