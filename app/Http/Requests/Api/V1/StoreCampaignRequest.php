@@ -13,22 +13,29 @@ class StoreCampaignRequest extends FormRequest
     }
 
     /**
+     * Referenced records must belong to the API key's company.
+     *
      * @return array<string, mixed>
      */
     public function rules(): array
     {
+        $companyId = $this->attributes->get('company')?->id;
+        $owned = fn (string $table) => Rule::exists($table, 'id')->where('company_id', $companyId);
+
         return [
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
-            'message_template_id' => [
-                'required',
-                'integer',
-                Rule::exists('message_templates', 'id'),
-            ],
+            'message_template_id' => ['required', 'integer', $owned('message_templates')],
+            'phone_number_id' => ['nullable', 'integer', $owned('whatsapp_phone_numbers')],
+            'template_variables' => ['nullable', 'array', 'max:20'],
+            'template_variables.*' => ['nullable', 'string', 'max:1024'],
+            'header_media_url' => ['nullable', 'url', 'max:2048'],
+            'button_params' => ['nullable', 'array', 'max:3'],
+            'button_params.*' => ['string', 'max:255'],
             'contact_ids' => ['nullable', 'array'],
-            'contact_ids.*' => ['integer', Rule::exists('contacts', 'id')],
+            'contact_ids.*' => ['integer', $owned('contacts')],
             'contact_list_ids' => ['nullable', 'array'],
-            'contact_list_ids.*' => ['integer', Rule::exists('contact_lists', 'id')],
+            'contact_list_ids.*' => ['integer', $owned('contact_lists')],
             'scheduled_at' => ['nullable', 'date', 'after:now'],
             'settings' => ['nullable', 'array'],
             'metadata' => ['nullable', 'array'],

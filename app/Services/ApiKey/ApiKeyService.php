@@ -18,6 +18,25 @@ class ApiKeyService
     protected const SECRET_LENGTH = 32;
 
     /**
+     * Human readable permission labels (for the admin UI).
+     *
+     * @var array<string, string>
+     */
+    public const PERMISSION_LABELS = [
+        'messages.send' => 'Send messages',
+        'messages.read' => 'Read message status',
+        'otp.generate' => 'Send OTP codes',
+        'otp.verify' => 'Verify OTP codes',
+        'templates.read' => 'List templates',
+        'templates.create' => 'Create templates',
+        'contacts.read' => 'List contacts',
+        'contacts.create' => 'Create / update contacts',
+        'campaigns.read' => 'Read campaigns',
+        'campaigns.create' => 'Create / edit campaigns',
+        'campaigns.send' => 'Send campaigns',
+    ];
+
+    /**
      * @var list<string>
      */
     protected const ALLOWED_PERMISSIONS = [
@@ -157,7 +176,10 @@ class ApiKeyService
      */
     public function touchLastUsed(ApiKey $apiKey): void
     {
-        $apiKey->update(['last_used_at' => now()]);
+        // Avoid a write on every request: at most once per minute.
+        if ($apiKey->last_used_at === null || $apiKey->last_used_at->lt(now()->subMinute())) {
+            $apiKey->updateQuietly(['last_used_at' => now()]);
+        }
     }
 
     /**
@@ -169,7 +191,13 @@ class ApiKeyService
             return true;
         }
 
-        return in_array($ip, $apiKey->allowed_ips, true);
+        foreach ($apiKey->allowed_ips as $allowed) {
+            if ($ip !== null && \Symfony\Component\HttpFoundation\IpUtils::checkIp($ip, $allowed)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

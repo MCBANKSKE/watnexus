@@ -15,6 +15,8 @@ class Campaign extends Model
         'name',
         'description',
         'message_template_id',
+        'whatsapp_phone_number_id',
+        'template_variables',
         'status',
         'scheduled_at',
         'started_at',
@@ -34,6 +36,7 @@ class Campaign extends Model
         'started_at' => 'datetime',
         'completed_at' => 'datetime',
         'settings' => 'array',
+        'template_variables' => 'array',
         'metadata' => 'array',
     ];
 
@@ -50,6 +53,11 @@ class Campaign extends Model
     public function messageTemplate()
     {
         return $this->belongsTo(MessageTemplate::class);
+    }
+
+    public function whatsappPhoneNumber()
+    {
+        return $this->belongsTo(WhatsAppPhoneNumber::class);
     }
 
     public function contacts()
@@ -96,6 +104,19 @@ class Campaign extends Model
     public function isCompleted(): bool
     {
         return $this->status === 'completed';
+    }
+
+    public function isScheduled(): bool
+    {
+        return $this->status === 'scheduled';
+    }
+
+    /**
+     * Draft or scheduled campaigns can still be edited and sent.
+     */
+    public function canBeSent(): bool
+    {
+        return in_array($this->status, ['draft', 'scheduled'], true);
     }
 
     public function isPaused(): bool

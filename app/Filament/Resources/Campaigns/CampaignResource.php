@@ -22,7 +22,7 @@ class CampaignResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedMegaphone;
 
-    protected static ?string $navigationLabel = 'Campaigns';
+    protected static ?string $navigationLabel = 'Bulk Campaigns';
 
     protected static string|UnitEnum|null $navigationGroup = 'Messaging';
 
@@ -36,6 +36,13 @@ class CampaignResource extends Resource
     public static function table(Table $table): Table
     {
         return CampaignsTable::configure($table);
+    }
+
+    public static function getRelations(): array
+    {
+        return [
+            RelationManagers\RecipientsRelationManager::class,
+        ];
     }
 
     public static function getPages(): array

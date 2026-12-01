@@ -128,18 +128,14 @@ class ProcessWebhookEventJob implements ShouldQueue
 
         $status = strtolower((string) ($statusReceipt['status'] ?? ''));
 
-        $applied = $statusService->applyStatus(
+        $statusService->applyStatus(
             $message,
             $status,
-            strtoupper($whatsappMessageId),
-            $statusReceipt['errors'][0]['code'] ?? null,
-            $statusReceipt['errors'][0]['error_data']['details'] ?? null,
+            $whatsappMessageId,
+            isset($statusReceipt['errors'][0]['code']) ? (string) $statusReceipt['errors'][0]['code'] : null,
+            $statusReceipt['errors'][0]['error_data']['details'] ?? $statusReceipt['errors'][0]['title'] ?? null,
             $statusReceipt
         );
-
-        if ($applied) {
-            $this->updateCampaignStats($message);
-        }
     }
 
     /**
@@ -163,6 +159,10 @@ class ProcessWebhookEventJob implements ShouldQueue
         }
 
         $conversation = $this->resolveConversation($phoneNumber, $waId);
+
+        if ($profileName = $value['contacts'][0]['profile']['name'] ?? null) {
+            Contact::withoutGlobalScopes()->whereKey($conversation->contact_id)->update(['whatsapp_name' => $profileName]);
+        }
 
         $message = Message::firstOrCreate(
             ['whatsapp_message_id' => $inbound['id'] ?? null],
@@ -210,16 +210,25 @@ class ProcessWebhookEventJob implements ShouldQueue
         WhatsAppPhoneNumber $phoneNumber,
         string $waId
     ): Conversation {
-        $contact = Contact::query()->firstOrCreate(
-            [
+        // Match an existing contact by WhatsApp ID or phone number
+        // (contacts created via the API/imports only have a phone).
+        $contact = Contact::withoutGlobalScopes()
+            ->where('company_id', $phoneNumber->company_id)
+            ->where(fn ($q) => $q->where('wa_id', $waId)->orWhere('phone', $waId))
+            ->first();
+
+        if ($contact) {
+            if (! $contact->wa_id) {
+                $contact->update(['wa_id' => $waId]);
+            }
+        } else {
+            $contact = Contact::create([
                 'company_id' => $phoneNumber->company_id,
                 'wa_id' => $waId,
-            ],
-            [
                 'phone' => $waId,
                 'status' => 'active',
-            ]
-        );
+            ]);
+        }
 
         return Conversation::query()->firstOrCreate(
             [
@@ -259,29 +268,5 @@ class ProcessWebhookEventJob implements ShouldQueue
                 ?? null,
             default => null,
         };
-    }
-
-    /**
-     * Reflect delivery/read/failure onto campaign counters.
-     */
-    protected function updateCampaignStats(Message $message): void
-    {
-        $campaign = $message->campaigns()->first();
-
-        if (! $campaign) {
-            return;
-        }
-
-        $campaign->refresh();
-
-        if ($message->status === 'read') {
-            $campaign->increment('read_count');
-
-            return;
-        }
-
-        if ($message->status === 'failed') {
-            $campaign->increment('failed_count');
-        }
     }
 }

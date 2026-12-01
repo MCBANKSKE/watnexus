@@ -20,6 +20,7 @@ class MessageTemplate extends Model
         'header',
         'footer',
         'buttons',
+        'components',
         'variables',
         'rejection_reason',
         'synced_at',
@@ -29,6 +30,7 @@ class MessageTemplate extends Model
     protected $casts = [
         'header' => 'array',
         'buttons' => 'array',
+        'components' => 'array',
         'variables' => 'array',
         'metadata' => 'array',
         'synced_at' => 'datetime',
@@ -61,6 +63,108 @@ class MessageTemplate extends Model
     public function isApproved(): bool
     {
         return $this->status === 'approved';
+    }
+
+    public function isAuthentication(): bool
+    {
+        return $this->category === 'authentication';
+    }
+
+    /**
+     * Body text, falling back to the BODY component synced from Meta.
+     */
+    public function bodyText(): string
+    {
+        if (filled($this->body)) {
+            return (string) $this->body;
+        }
+
+        return (string) ($this->component('BODY')['text'] ?? '');
+    }
+
+    /**
+     * Number of {{n}} placeholders in a piece of template text.
+     */
+    public static function countPlaceholders(?string $text): int
+    {
+        preg_match_all('/\{\{\s*(\d+)\s*\}\}/', (string) $text, $matches);
+
+        return empty($matches[1]) ? 0 : max(array_map('intval', $matches[1]));
+    }
+
+    public function bodyPlaceholderCount(): int
+    {
+        return static::countPlaceholders($this->bodyText());
+    }
+
+    /**
+     * Find a Meta component by type (HEADER, BODY, FOOTER, BUTTONS).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function component(string $type): ?array
+    {
+        foreach ($this->components ?? [] as $component) {
+            if (strtoupper($component['type'] ?? '') === strtoupper($type)) {
+                return $component;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Header format: TEXT, IMAGE, VIDEO, DOCUMENT, LOCATION or null.
+     */
+    public function headerFormat(): ?string
+    {
+        $header = $this->component('HEADER');
+
+        if ($header) {
+            return strtoupper($header['format'] ?? 'TEXT');
+        }
+
+        if (is_array($this->header) && ! empty($this->header['type'])) {
+            return strtoupper($this->header['type']);
+        }
+
+        return null;
+    }
+
+    public function headerPlaceholderCount(): int
+    {
+        if ($this->headerFormat() !== 'TEXT') {
+            return 0;
+        }
+
+        $text = $this->component('HEADER')['text'] ?? ($this->header['text'] ?? '');
+
+        return static::countPlaceholders($text);
+    }
+
+    /**
+     * Buttons that require a parameter at send time (dynamic URL / OTP).
+     *
+     * @return array<int, array{index: int, sub_type: string}>
+     */
+    public function parameterizedButtons(): array
+    {
+        $buttons = $this->component('BUTTONS')['buttons'] ?? [];
+        $result = [];
+
+        foreach (array_values($buttons) as $index => $button) {
+            $type = strtoupper($button['type'] ?? '');
+
+            if ($type === 'OTP' || ($type === 'URL' && str_contains($button['url'] ?? '', '{{'))) {
+                $result[] = ['index' => $index, 'sub_type' => 'url'];
+            }
+
+            if ($type === 'COPY_CODE') {
+                $result[] = ['index' => $index, 'sub_type' => 'copy_code'];
+            }
+        }
+
+        return $result;
     }
 
     public function isUsable(): bool

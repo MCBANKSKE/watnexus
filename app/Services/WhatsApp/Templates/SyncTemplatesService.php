@@ -3,9 +3,9 @@
 namespace App\Services\WhatsApp\Templates;
 
 use App\Models\MessageTemplate;
+use App\Models\Scopes\CompanyScope;
 use App\Models\WhatsAppAccount;
 use App\Services\WhatsApp\Concerns\InteractsWithWhatsAppApi;
-use RuntimeException;
 
 /**
  * Pull all templates from Meta and upsert them into our database.
@@ -21,55 +21,79 @@ class SyncTemplatesService
      */
     public function handle(WhatsAppAccount $account): array
     {
-        $templates = $this->fetchTemplates($account);
-
         $saved = [];
 
-        foreach ($templates as $template) {
-            $language = null;
-            if (isset($template['language']) && is_string($template['language'])) {
-                $language = $template['language'];
-            }
+        foreach ($this->fetchTemplates($account) as $template) {
+            $components = $template['components'] ?? [];
+            $byType = collect($components)->keyBy(fn ($c) => strtoupper($c['type'] ?? ''));
 
-            $saved[] = MessageTemplate::updateOrCreate(
-                [
-                    'company_id' => $account->company_id,
-                    'name' => $template['name'] ?? null,
-                    'language' => $language ?? 'en',
-                ],
-                [
-                    'whatsapp_template_id' => $template['id'] ?? null,
-                    'category' => $template['category'] ?? 'utility',
-                    'status' => $this->normalizeStatus($template['status'] ?? 'pending'),
-                    'components' => $template['components'] ?? null,
-                    'metadata' => $template,
-                ]
-            );
+            $header = $byType->get('HEADER');
+
+            $model = MessageTemplate::withoutGlobalScope(CompanyScope::class)->firstOrNew([
+                'company_id' => $account->company_id,
+                'name' => $template['name'],
+                'language' => $template['language'] ?? 'en',
+            ]);
+
+            $model->fill([
+                'whatsapp_template_id' => $template['id'] ?? null,
+                'category' => $this->normalizeCategory($template['category'] ?? 'utility'),
+                'status' => $this->normalizeStatus($template['status'] ?? 'pending'),
+                'body' => $byType->get('BODY')['text'] ?? '',
+                'header' => $header ? array_filter([
+                    'type' => strtolower($header['format'] ?? 'text'),
+                    'text' => $header['text'] ?? null,
+                ]) : null,
+                'footer' => $byType->get('FOOTER')['text'] ?? null,
+                'buttons' => $byType->get('BUTTONS')['buttons'] ?? null,
+                'components' => $components,
+                'rejection_reason' => ($template['rejected_reason'] ?? 'NONE') !== 'NONE'
+                    ? $template['rejected_reason']
+                    : null,
+                'synced_at' => now(),
+                'metadata' => array_merge($model->metadata ?? [], ['whatsapp_account_id' => $account->id]),
+            ]);
+
+            $model->save();
+            $saved[] = $model;
         }
 
         return $saved;
     }
 
     /**
-     * Retrieve the template list from Meta.
+     * Retrieve the full (paginated) template list from Meta.
+     *
+     * @return array<int, array<string, mixed>>
      */
     protected function fetchTemplates(WhatsAppAccount $account): array
     {
-        $response = $this->authenticatedHttp($account->access_token)
-            ->get(
-                $this->apiBaseUrl().'/'.$account->business_account_id.'/message_templates',
-                [
-                    'fields' => 'id,name,status,category,language,components,rejected_reason',
-                ]
-            );
+        $url = $this->apiBaseUrl().'/'.$account->business_account_id.'/message_templates';
+        $query = [
+            'fields' => 'id,name,status,category,language,components,rejected_reason',
+            'limit' => 100,
+        ];
+        $templates = [];
 
-        if (! $response->successful()) {
-            throw new RuntimeException(
-                'Unable to retrieve WhatsApp templates: '.$response->body()
-            );
+        for ($page = 0; $page < 50 && $url; $page++) {
+            $response = $this->authenticatedHttp($account->access_token)->get($url, $query);
+            $this->ensureSuccessful($response, 'Unable to retrieve WhatsApp templates');
+
+            $templates = array_merge($templates, $response->json('data', []));
+
+            // The "next" link already contains every query parameter.
+            $url = $response->json('paging.next');
+            $query = [];
         }
 
-        return $response->json('data', []);
+        return $templates;
+    }
+
+    protected function normalizeCategory(string $category): string
+    {
+        $category = strtolower($category);
+
+        return in_array($category, ['authentication', 'utility', 'marketing'], true) ? $category : 'utility';
     }
 
     /**
@@ -80,9 +104,8 @@ class SyncTemplatesService
         return match (strtolower($status)) {
             'approved' => 'approved',
             'rejected' => 'rejected',
-            'disabled' => 'disabled',
-            'in_appeal' => 'pending',
-            'paused' => 'disabled',
+            'paused' => 'paused',
+            'disabled', 'deleted', 'archived', 'limit_exceeded' => 'disabled',
             default => 'pending',
         };
     }

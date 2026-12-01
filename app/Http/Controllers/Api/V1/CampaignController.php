@@ -46,9 +46,11 @@ class CampaignController extends ApiController
                 'name' => $data['name'],
                 'description' => $data['description'] ?? null,
                 'message_template_id' => $data['message_template_id'],
-                'status' => 'draft',
+                'whatsapp_phone_number_id' => $data['phone_number_id'] ?? null,
+                'template_variables' => $data['template_variables'] ?? null,
+                'status' => ! empty($data['scheduled_at']) ? 'scheduled' : 'draft',
                 'scheduled_at' => $data['scheduled_at'] ?? null,
-                'settings' => $data['settings'] ?? null,
+                'settings' => $this->settings($data),
                 'metadata' => $data['metadata'] ?? null,
             ]);
 
@@ -80,7 +82,7 @@ class CampaignController extends ApiController
         }
 
         return ApiResponse::data(
-            $campaign->load(['messageTemplate', 'contacts', 'contactLists', 'messages'])
+            $campaign->load(['messageTemplate', 'contactLists', 'whatsappPhoneNumber'])
         );
     }
 
@@ -93,7 +95,7 @@ class CampaignController extends ApiController
             return ApiResponse::error('Campaign not found.', 404);
         }
 
-        if ($campaign->isRunning() || $campaign->isCompleted()) {
+        if (! $campaign->canBeSent()) {
             return ApiResponse::error(
                 'Cannot modify a campaign that has already started or been completed.',
                 409
@@ -107,11 +109,12 @@ class CampaignController extends ApiController
             'description' => $data['description'] ?? $campaign->description,
             'message_template_id' => $data['message_template_id']
                 ?? $campaign->message_template_id,
+            'whatsapp_phone_number_id' => $data['phone_number_id'] ?? $campaign->whatsapp_phone_number_id,
+            'template_variables' => $data['template_variables'] ?? $campaign->template_variables,
             'scheduled_at' => $data['scheduled_at'] ?? $campaign->scheduled_at,
-            'settings' => $data['settings']
-                ? array_merge($campaign->settings ?? [], $data['settings'])
-                : $campaign->settings,
-            'metadata' => $data['metadata']
+            'status' => ! empty($data['scheduled_at']) ? 'scheduled' : $campaign->status,
+            'settings' => array_merge($campaign->settings ?? [], $this->settings($data) ?? []),
+            'metadata' => ! empty($data['metadata'])
                 ? array_merge($campaign->metadata ?? [], $data['metadata'])
                 : $campaign->metadata,
         ]);
@@ -167,9 +170,23 @@ class CampaignController extends ApiController
         }
 
         return ApiResponse::data(
-            $campaign->fresh()->load(['messageTemplate', 'contacts', 'contactLists']),
-            'Campaign dispatched.'
+            $campaign->fresh()->load(['messageTemplate', 'contactLists']),
+            'Campaign is sending.',
+            202
         );
+    }
+
+    /**
+     * Merge top-level convenience fields into the settings array.
+     */
+    protected function settings(array $data): ?array
+    {
+        $settings = array_filter(array_merge($data['settings'] ?? [], [
+            'header_media_url' => $data['header_media_url'] ?? null,
+            'button_params' => $data['button_params'] ?? null,
+        ]), fn ($v) => $v !== null);
+
+        return $settings ?: null;
     }
 
     /**

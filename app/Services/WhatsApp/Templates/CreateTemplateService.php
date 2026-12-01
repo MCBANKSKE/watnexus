@@ -4,7 +4,6 @@ namespace App\Services\WhatsApp\Templates;
 
 use App\Models\WhatsAppAccount;
 use App\Services\WhatsApp\Concerns\InteractsWithWhatsAppApi;
-use RuntimeException;
 
 /**
  * Submit a new WhatsApp message template to Meta for review.
@@ -44,11 +43,7 @@ class CreateTemplateService
                 $payload
             );
 
-        if (! $response->successful()) {
-            throw new RuntimeException(
-                'Failed to create WhatsApp template: '.$response->body()
-            );
-        }
+        $this->ensureSuccessful($response, 'Meta rejected the template');
 
         return $response->json();
     }

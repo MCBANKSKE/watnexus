@@ -4,6 +4,7 @@ namespace App\Services\Messaging;
 
 use App\Models\Message;
 use App\Models\MessageStatus;
+use App\Services\Campaign\CampaignStatsService;
 
 /**
  * Apply WhatsApp delivery/read status changes to messages
@@ -64,14 +65,19 @@ class MessageStatusService
 
         $timestampColumn = $this->timestampColumn($status);
 
-        $message->updateQuietly([
+        $attributes = [
             'status' => $status,
             'whatsapp_message_id' => $whatsappMessageId
                 ?: $message->whatsapp_message_id,
             'error_code' => $errorCode,
             'error_message' => $errorMessage,
-            $timestampColumn => now(),
-        ]);
+        ];
+
+        if ($timestampColumn) {
+            $attributes[$timestampColumn] = now();
+        }
+
+        $message->updateQuietly($attributes);
 
         MessageStatus::create([
             'message_id' => $message->id,
@@ -83,6 +89,8 @@ class MessageStatusService
             'occurred_at' => now(),
             'metadata' => $metadata,
         ]);
+
+        app(CampaignStatsService::class)->syncForMessage($message);
 
         return true;
     }
