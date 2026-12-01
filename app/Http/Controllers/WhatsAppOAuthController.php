@@ -36,11 +36,11 @@ class WhatsAppOAuthController extends Controller
             // callback can resolve it without a web session.
             $state = $this->oauthConnectService->generateState($company->id);
 
-            $authorizationUrl = $this->oauthConnectService->getAuthorizationUrl($state);
-
-            if (! config('services.whatsapp.app_id')) {
-                throw new \RuntimeException('Meta connection is not configured yet. Ask your administrator to add the Meta App ID.');
+            if (! config('services.whatsapp.app_id') || ! config('services.whatsapp.app_secret')) {
+                throw new \RuntimeException('Meta connection is not configured yet. Ask your administrator to add the Meta App ID and App Secret.');
             }
+
+            $authorizationUrl = $this->oauthConnectService->getAuthorizationUrl($state);
 
             if (! $request->wantsJson()) {
                 return redirect()->away($authorizationUrl);
@@ -73,7 +73,7 @@ class WhatsAppOAuthController extends Controller
     {
         $wantsJson = $request->wantsJson();
         $redirectUrl = rtrim(config('app.frontend_url', config('app.url', '/')), '/')
-            . config('services.whatsapp.oauth_success_redirect', '/whatsapp/accounts');
+            . config('services.whatsapp.oauth_success_redirect', '/admin/whats-app-accounts');
 
         // User denied consent or Meta returned an error.
         if ($request->filled('error')) {
@@ -125,38 +125,5 @@ class WhatsAppOAuthController extends Controller
         return $wantsJson
             ? response()->json(['success' => false, 'message' => $message], 400)
             : redirect()->away($redirectUrl)->with('oauth_error', $message);
-    }
-
-    /**
-     * Refresh OAuth token for an existing account.
-     */
-    public function refresh(Request $request): JsonResponse
-    {
-        $request->validate([
-            'account_id' => 'required|integer',
-        ]);
-
-        try {
-            $account = \App\Models\WhatsAppAccount::findOrFail($request->account_id);
-            
-            if ($account->connection_method !== 'oauth') {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'This account is not connected via OAuth.',
-                ], 400);
-            }
-
-            $newToken = $this->oauthCallbackService->refreshToken($account);
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Token refreshed successfully',
-            ]);
-        } catch (\Exception $e) {
-            return response()->json([
-                'success' => false,
-                'message' => $e->getMessage(),
-            ], 500);
-        }
     }
 }

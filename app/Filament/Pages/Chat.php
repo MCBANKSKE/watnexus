@@ -177,7 +177,7 @@ class Chat extends Page implements HasSchemas
 
         if (!$phoneNumber) {
             Notification::make()
-                ->setTitle('No connected WhatsApp number')
+                ->title('No connected WhatsApp number')
                 ->body('Connect and sync a WhatsApp Business Account first.')
                 ->danger()
                 ->send();

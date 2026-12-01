@@ -3,6 +3,7 @@
 namespace App\Services\WhatsApp\Authentication;
 
 use App\Models\Company;
+use App\Models\Scopes\CompanyScope;
 use App\Models\WhatsAppAccount;
 use Illuminate\Support\Facades\DB;
 
@@ -20,7 +21,8 @@ class ConnectWhatsAppService
         string $accessToken,
         ?string $name = null,
         ?string $tokenExpiresAt = null,
-        array $metadata = []
+        array $metadata = [],
+        string $connectionMethod = WhatsAppAccount::METHOD_MANUAL,
     ): WhatsAppAccount {
         return DB::transaction(function () use (
             $company,
@@ -28,9 +30,10 @@ class ConnectWhatsAppService
             $accessToken,
             $name,
             $tokenExpiresAt,
-            $metadata
+            $metadata,
+            $connectionMethod
         ): WhatsAppAccount {
-            return WhatsAppAccount::updateOrCreate(
+            return WhatsAppAccount::withoutGlobalScope(CompanyScope::class)->updateOrCreate(
                 [
                     'company_id' => $company->id,
                     'business_account_id' => $businessAccountId,
@@ -38,6 +41,7 @@ class ConnectWhatsAppService
                 [
                     'name' => $name,
                     'status' => 'connected',
+                    'connection_method' => $connectionMethod,
                     'access_token' => $accessToken,
                     'token_expires_at' => $tokenExpiresAt,
                     'metadata' => $metadata,
@@ -47,12 +51,17 @@ class ConnectWhatsAppService
     }
 
     /**
-     * Mark an account as disconnected.
+     * Mark an account (and its numbers) as disconnected.
      */
     public function disconnect(WhatsAppAccount $account): bool
     {
         $account->update([
             'status' => 'disconnected',
+        ]);
+
+        $account->phoneNumbers()->update([
+            'status' => 'disconnected',
+            'is_default' => false,
         ]);
 
         return true;

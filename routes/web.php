@@ -10,7 +10,6 @@ use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\Auth\SocialAuthController;
 use App\Http\Controllers\CompanySetupController;
 use App\Http\Controllers\SearchController;
-use App\Http\Controllers\WhatsAppQrCodeController;
 use App\Http\Controllers\WhatsAppOAuthController;
 use App\Http\Controllers\WhatsApp\WhatsAppAuthController;
 
@@ -119,24 +118,18 @@ Route::prefix('whatsapp')->group(function () {
         Route::get('/auth/redirect', [WhatsAppAuthController::class, 'redirect'])
             ->name('whatsapp.auth.redirect');
 
-        // QR Code Connection Routes
-        Route::get('/qr/generate', [WhatsAppQrCodeController::class, 'generate'])
-            ->name('whatsapp.qr.generate');
-        Route::get('/qr/status', [WhatsAppQrCodeController::class, 'checkStatus'])
-            ->name('whatsapp.qr.status');
+        // Embedded Signup (popup) completion — called by the connect page.
+        Route::post('/embedded-signup/complete', [WhatsAppAuthController::class, 'complete'])
+            ->middleware('throttle:10,1')
+            ->name('whatsapp.embedded-signup.complete');
 
-        // OAuth Connection Routes
+        // Redirect-based Meta login (fallback when popups are blocked).
         Route::get('/oauth/authorize', [WhatsAppOAuthController::class, 'authorize'])
             ->name('whatsapp.oauth.authorize');
-        Route::post('/oauth/refresh', [WhatsAppOAuthController::class, 'refresh'])
-            ->name('whatsapp.oauth.refresh');
     });
 
-    // Meta redirects to these callbacks without the user's application session.
-    Route::get('/auth/callback', [WhatsAppAuthController::class, 'callback'])
-        ->name('whatsapp.auth.callback');
-    Route::post('/qr/callback', [WhatsAppQrCodeController::class, 'callback'])
-        ->name('whatsapp.qr.callback');
+    // Meta redirects here without the user's API context; the company
+    // is resolved from the encrypted state parameter.
     Route::get('/oauth/callback', [WhatsAppOAuthController::class, 'callback'])
         ->name('whatsapp.oauth.callback');
 });

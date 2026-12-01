@@ -65,7 +65,7 @@ class WhatsAppConnectionTest extends TestCase
 
         Http::fake([
             'https://graph.example.test/v1.0/waba-123' => Http::response(['id' => 'waba-123']),
-            'https://graph.example.test/v1.0/waba-123/phone_numbers' => Http::response([
+            'https://graph.example.test/v1.0/waba-123/phone_numbers*' => Http::response([
                 'data' => [[
                     'id' => 'phone-123',
                     'display_phone_number' => '+15551234567',

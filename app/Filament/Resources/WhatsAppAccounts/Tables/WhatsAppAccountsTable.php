@@ -64,7 +64,7 @@ class WhatsAppAccountsTable
                         $ok = app(\App\Services\WhatsApp\Authentication\TestWhatsAppConnectionService::class)->handle($record);
 
                         \Filament\Notifications\Notification::make()
-                            ->setTitle($ok ? 'Connection is working' : 'Connection failed')
+                            ->title($ok ? 'Connection is working' : 'Connection failed')
                             ->body($ok
                                 ? 'The stored access token is valid.'
                                 : 'Meta rejected the request. Check the WABA ID and access token.')
@@ -81,12 +81,12 @@ class WhatsAppAccountsTable
                             $numbers = app(\App\Services\WhatsApp\Authentication\SyncWhatsAppPhoneNumbersService::class)->handle($record);
 
                             \Filament\Notifications\Notification::make()
-                                ->setTitle(count($numbers).' phone number(s) synced')
+                                ->title(count($numbers).' phone number(s) synced')
                                 ->success()
                                 ->send();
                         } catch (\RuntimeException $e) {
                             \Filament\Notifications\Notification::make()
-                                ->setTitle('Sync failed')
+                                ->title('Sync failed')
                                 ->body($e->getMessage())
                                 ->danger()
                                 ->send();
@@ -103,7 +103,7 @@ class WhatsAppAccountsTable
                         app(\App\Services\WhatsApp\Authentication\ConnectWhatsAppService::class)->disconnect($record);
 
                         \Filament\Notifications\Notification::make()
-                            ->setTitle('Account disconnected')
+                            ->title('Account disconnected')
                             ->warning()
                             ->send();
                     }),
