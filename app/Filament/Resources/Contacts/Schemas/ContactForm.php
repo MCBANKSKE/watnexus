@@ -21,8 +21,13 @@ class ContactForm
                     ->required()
                     ->tel()
                     ->maxLength(20)
-                    ->helperText('International format with country code, e.g. +254712345678.')
-                    ->dehydrateStateUsing(fn (?string $state) => \App\Support\Phone::normalize($state))
+                    ->helperText(fn () => 'Include the country code (e.g. +254712345678). Local numbers like 0712… are saved with +'.(auth()->user()?->activeCompany()?->dialCode() ?? '254').'.')
+                    ->dehydrateStateUsing(fn (?string $state) => \App\Support\Phone::normalize($state, auth()->user()?->activeCompany()?->dialCode()))
+                    ->rule(fn () => function (string $attribute, $value, \Closure $fail) {
+                        if (! \App\Support\Phone::isValid(\App\Support\Phone::normalize($value, auth()->user()?->activeCompany()?->dialCode()))) {
+                            $fail('Enter a valid WhatsApp number with country code, e.g. +254712345678.');
+                        }
+                    })
                     ->unique(
                         table: 'contacts',
                         column: 'phone',

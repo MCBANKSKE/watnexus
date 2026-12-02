@@ -122,7 +122,7 @@ class ChatInboxTest extends TestCase
         Livewire::actingAs($this->user)
             ->test(Chat::class)
             ->call('selectConversation', $old->id)
-            ->assertSee('reply window is closed')
+            ->assertSee('More than 24 hours since their last message')
             ->set('message', 'Hi again')
             ->call('sendMessage');
 
@@ -191,5 +191,57 @@ class ChatInboxTest extends TestCase
             ->call('selectConversation', $foreign->id)
             ->assertDontSee('Secret Customer')
             ->assertSee('Select a conversation');
+    }
+
+    public function test_new_chat_with_a_local_number_uses_the_company_country_code(): void
+    {
+        Livewire::actingAs($this->user)
+            ->test(Chat::class)
+            ->call('openNewChat')
+            ->assertSee('Start a conversation')
+            ->set('newChatPhone', '0746 990 866')
+            ->set('newChatName', 'Brian')
+            ->call('startNewChat')
+            ->assertHasNoErrors()
+            ->assertSet('showNewChat', false)
+            ->assertSee('Brian')
+            ->assertSee('messaged you yet');
+
+        $contact = Contact::where('phone', '254746990866')->firstOrFail();
+        $this->assertSame('Brian', $contact->name);
+        $this->assertDatabaseHas('conversations', ['contact_id' => $contact->id, 'company_id' => $this->company->id]);
+    }
+
+    public function test_new_chat_rejects_invalid_numbers_and_reuses_existing_conversations(): void
+    {
+        Livewire::actingAs($this->user)
+            ->test(Chat::class)
+            ->call('openNewChat')
+            ->set('newChatPhone', '12')
+            ->call('startNewChat')
+            ->assertHasErrors('newChatPhone');
+
+        $before = Conversation::count();
+
+        Livewire::actingAs($this->user)
+            ->test(Chat::class)
+            ->call('openNewChat')
+            ->set('newChatPhone', '+254 711 000 001')
+            ->call('startNewChat')
+            ->assertSet('selectedConversationId', $this->conversation->id);
+
+        $this->assertSame($before, Conversation::count());
+    }
+
+    public function test_waiting_messages_show_a_worker_warning(): void
+    {
+        $number = WhatsAppPhoneNumber::query()->first();
+        $msg = Message::create(['company_id' => $this->company->id, 'conversation_id' => $this->conversation->id, 'whatsapp_phone_number_id' => $number->id, 'contact_id' => $this->conversation->contact_id, 'direction' => 'outbound', 'type' => 'text', 'status' => 'queued', 'body' => 'Waiting']);
+        $msg->forceFill(['created_at' => now()->subMinutes(5)])->saveQuietly();
+
+        Livewire::actingAs($this->user)
+            ->test(Chat::class)
+            ->call('selectConversation', $this->conversation->id)
+            ->assertSee('Messages are waiting to be sent');
     }
 }

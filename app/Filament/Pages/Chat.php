@@ -50,6 +50,12 @@ class Chat extends Page
 
     public string $filter = 'open';
 
+    public bool $showNewChat = false;
+
+    public string $newChatPhone = '';
+
+    public string $newChatName = '';
+
     public ?int $selectedTemplateId = null;
 
     /** @var array<int, string> */
@@ -186,6 +192,54 @@ class Chat extends Page
     }
 
     #[Computed]
+    public function dialCode(): string
+    {
+        return auth()->user()?->activeCompany()?->dialCode() ?? '254';
+    }
+
+    /**
+     * Has this customer ever written to us? (If not, WhatsApp requires a
+     * template to open the conversation.)
+     */
+    #[Computed]
+    public function customerHasWritten(): bool
+    {
+        return $this->selectedConversationId !== null && Message::query()
+            ->where('conversation_id', $this->selectedConversationId)
+            ->where('direction', 'inbound')
+            ->exists();
+    }
+
+    /**
+     * Explain why outbound messages in this chat look stuck:
+     * 'queued'      — waiting for the background worker to send them;
+     * 'no_receipts' — Meta accepted them but no delivery updates arrived.
+     */
+    #[Computed]
+    public function deliveryNotice(): ?string
+    {
+        if (! $this->selectedConversationId) {
+            return null;
+        }
+
+        $outbound = Message::query()
+            ->where('conversation_id', $this->selectedConversationId)
+            ->where('direction', 'outbound');
+
+        if ((clone $outbound)->whereIn('status', ['queued', 'sending'])->where('created_at', '<=', now()->subMinutes(2))->exists()) {
+            return 'queued';
+        }
+
+        $latest = (clone $outbound)->latest('id')->first();
+
+        if ($latest && $latest->status === 'sent' && $latest->sent_at?->lte(now()->subMinutes(10))) {
+            return 'no_receipts';
+        }
+
+        return null;
+    }
+
+    #[Computed]
     public function approvedTemplates(): Collection
     {
         return MessageTemplate::query()
@@ -210,6 +264,65 @@ class Chat extends Page
     public function selectConversation(int $id): void
     {
         $this->openConversation($id);
+    }
+
+    public function openNewChat(): void
+    {
+        $this->showNewChat = true;
+        $this->selectedConversationId = null;
+        $this->newChatPhone = '';
+        $this->newChatName = '';
+        $this->resetErrorBag();
+    }
+
+    public function cancelNewChat(): void
+    {
+        $this->showNewChat = false;
+        $this->resetErrorBag();
+    }
+
+    /**
+     * Start (or reopen) a conversation with any WhatsApp number. The first
+     * message must be an approved template, so the template composer opens.
+     */
+    public function startNewChat(OutboundMessageService $outbound): void
+    {
+        $company = auth()->user()->activeCompany();
+
+        $this->validate([
+            'newChatPhone' => ['required', 'string', 'max:25'],
+            'newChatName' => ['nullable', 'string', 'max:255'],
+        ], [], ['newChatPhone' => 'WhatsApp number', 'newChatName' => 'name']);
+
+        try {
+            $sender = $outbound->resolveSender($company);
+            $contact = $outbound->contactFor($company, $this->newChatPhone, trim($this->newChatName) ?: null);
+        } catch (\RuntimeException $e) {
+            $this->addError('newChatPhone', $e->getMessage());
+
+            return;
+        }
+
+        if ($contact->status === 'blocked') {
+            $this->addError('newChatPhone', 'This contact has opted out (blocked). Unblock them under Contacts first.');
+
+            return;
+        }
+
+        $conversation = Conversation::withoutGlobalScopes()->firstOrCreate(
+            [
+                'company_id' => $company->id,
+                'whatsapp_phone_number_id' => $sender->id,
+                'contact_id' => $contact->id,
+            ],
+            ['status' => 'open']
+        );
+
+        $this->showNewChat = false;
+        $this->filter = 'all';
+        $this->search = '';
+        unset($this->conversations, $this->counts);
+        $this->openConversation($conversation->id);
     }
 
     public function closeConversationPanel(): void
@@ -359,6 +472,7 @@ class Chat extends Page
 
     protected function openConversation(int $id): void
     {
+        $this->showNewChat = false;
         $this->selectedConversationId = $id;
         $this->message = '';
         $this->selectedTemplateId = null;

@@ -52,7 +52,7 @@ class OutboundMessageService
 
     public function contactFor(Company $company, string $to, ?string $name = null): Contact
     {
-        $phone = Phone::normalize($to);
+        $phone = Phone::normalize($to, $company->dialCode());
 
         if (! Phone::isValid($phone)) {
             throw new RuntimeException('The recipient number must be in international format, e.g. 254712345678.');

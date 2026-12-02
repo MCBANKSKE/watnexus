@@ -36,7 +36,7 @@ class ContactController extends ApiController
         $data = $request->validated();
 
         $contact = $this->company($request)->contacts()->withTrashed()->updateOrCreate(
-            ['phone' => Phone::normalize($data['phone'])],
+            ['phone' => Phone::normalize($data['phone'], $this->company($request)->dialCode())],
             [
                 'name' => $data['name'] ?? null,
                 'wa_id' => $data['wa_id'] ?? null,
