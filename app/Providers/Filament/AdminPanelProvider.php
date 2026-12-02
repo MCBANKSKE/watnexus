@@ -115,6 +115,12 @@ class AdminPanelProvider extends PanelProvider
                 \App\Filament\Pages\AccountSettings::class,
             ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
+            ->renderHook(
+                \Filament\View\PanelsRenderHook::BODY_START,
+                fn () => session()->has(\App\Services\Admin\ImpersonationService::SESSION_KEY)
+                    ? view('filament.impersonation-banner')
+                    : '',
+            )
             ->userMenuItems([
                 'account' => \Filament\Actions\Action::make('account')
                     ->label('Account settings')

@@ -44,6 +44,10 @@ class SendCampaignService
             throw new RuntimeException('Campaign has already been dispatched.');
         }
 
+        if (\App\Models\Company::find($campaign->company_id)?->isSuspended()) {
+            throw new RuntimeException('This account is suspended.');
+        }
+
         $template = $campaign->messageTemplate()->withoutGlobalScopes()->first();
 
         if (! $template?->isApproved()) {

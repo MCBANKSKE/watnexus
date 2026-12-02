@@ -37,6 +37,10 @@ class AuthenticateApiKey
             return ApiResponse::error('Invalid or inactive API key.', 401);
         }
 
+        if (! $apiKey->company || $apiKey->company->isSuspended()) {
+            return ApiResponse::error('This account is suspended. Contact support.', 403);
+        }
+
         if (! $this->apiKeyService->isIpAllowed($apiKey, $request->ip())) {
             return ApiResponse::error(
                 'This API key is not allowed from your IP address.',
