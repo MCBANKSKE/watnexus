@@ -47,6 +47,31 @@ class Phone
     }
 
     /**
+     * Normalize a number typed for a specific country (picked in the UI).
+     *
+     * "+44 7911 123456" -> "447911123456" (explicit code always wins)
+     * "07911 123456" with 44 -> "447911123456"
+     * "447911123456" with 44 -> "447911123456" (already includes the code)
+     */
+    public static function withCountry(?string $raw, ?string $countryCode): string
+    {
+        $raw = trim((string) $raw);
+        $digits = preg_replace('/\D+/', '', $raw) ?? '';
+        $cc = preg_replace('/\D+/', '', (string) $countryCode) ?? '';
+
+        if ($cc === '' || str_starts_with($raw, '+') || str_starts_with($digits, '00')) {
+            return static::normalize($raw);
+        }
+
+        // Already typed with this country's code (and long enough to be a full number).
+        if (str_starts_with($digits, $cc) && strlen($digits) >= strlen($cc) + 7) {
+            return $digits;
+        }
+
+        return $cc.ltrim($digits, '0');
+    }
+
+    /**
      * Whether the normalized number has a plausible E.164 length.
      */
     public static function isValid(?string $raw): bool

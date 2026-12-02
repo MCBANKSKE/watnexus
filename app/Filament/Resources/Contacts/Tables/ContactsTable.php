@@ -27,6 +27,11 @@ class ContactsTable
                     ->prefix('+')
                     ->searchable()
                     ->copyable(),
+                TextColumn::make('country')
+                    ->label('Country')
+                    ->state(fn ($record) => ($c = \App\Support\Countries::detect($record->phone)) ? trim($c['emoji'].' '.$c['name']) : null)
+                    ->placeholder('—')
+                    ->toggleable(),
                 TextColumn::make('email')
                     ->searchable()
                     ->toggleable()

@@ -59,6 +59,7 @@ return [
 
     // Dialling code for local numbers (0712…) when a company has no country set.
     'default_country_code' => env('DEFAULT_COUNTRY_CODE', '254'),
+    'default_country' => env('DEFAULT_COUNTRY', 'KE'),
 
     /*
     |--------------------------------------------------------------------------

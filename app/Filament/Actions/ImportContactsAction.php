@@ -36,13 +36,12 @@ class ImportContactsAction
                     ->acceptedFileTypes(['text/csv', 'text/plain', 'application/vnd.ms-excel', 'application/csv'])
                     ->maxSize(20480)
                     ->required(),
-                TextInput::make('default_country_code')
-                    ->label('Default country code')
-                    ->prefix('+')
-                    ->default(fn () => auth()->user()?->activeCompany()?->dialCode())
-                    ->placeholder('254')
-                    ->helperText('Used for local numbers that start with 0.')
-                    ->regex('/^\d{1,4}$/'),
+                Select::make('default_country')
+                    ->label('Country for local numbers')
+                    ->options(fn () => \App\Support\Countries::options())
+                    ->searchable()
+                    ->default(fn () => auth()->user()?->activeCompany()?->countryIso2())
+                    ->helperText('Numbers written with + and a country code (e.g. +44…, +1…) keep their own country.'),
                 $list ? null : Select::make('contact_list_id')
                     ->label('Add to list (optional)')
                     ->options(fn () => ContactList::query()->pluck('name', 'id')),
@@ -57,7 +56,7 @@ class ImportContactsAction
                         $company,
                         $path,
                         $target,
-                        $data['default_country_code'] ?? null
+                        \App\Support\Countries::codeFor($data['default_country'] ?? null) ?? $company->dialCode()
                     );
                 } catch (RuntimeException $e) {
                     Notification::make()->title('Import failed')->body($e->getMessage())->danger()->send();

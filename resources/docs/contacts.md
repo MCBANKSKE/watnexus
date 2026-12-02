@@ -2,9 +2,11 @@
 
 ## Add contacts
 
-**Messaging → Contacts → New contact**: enter the **WhatsApp number in international format** (country code first, e.g. `+254712345678`), name, email, status and lists.
+**Messaging → Contacts → New contact**: pick the customer's **country**, enter their WhatsApp number (local format like `0712 345 678` is fine), then name, email, status and lists.
 
-Numbers are stored as digits only (`254712345678`). Each number appears once per company.
+Customers can be in **any country**. Either choose their country, or type the full number with `+` and the country code (e.g. `+44 7911 123456`, `+1 415 555 0100`) — a number starting with `+` always keeps its own country.
+
+Numbers are stored as digits only (`254712345678`) and each customer's country flag is shown in Contacts and the inbox. Each number appears once per company.
 
 ## Import a CSV
 
@@ -19,7 +21,7 @@ John Otieno,0722000111,
 - A header row with a **phone** column is required (also accepted: *phone number, mobile, msisdn, number, whatsapp, tel*). **name** and **email** are optional.
 - Without a header, columns are read as `phone, name, email`.
 - Comma or semicolon separated, up to 20 MB.
-- **Default country code** converts local numbers like `0722000111` to `254722000111`.
+- **Country for local numbers** converts numbers like `0722000111` to `254722000111`. Numbers already written with `+` and a code (e.g. `+44…`) keep their own country, so one file can mix countries.
 - Existing contacts (same number) are **updated**, not duplicated.
 - Invalid numbers are skipped and listed in the result notification.
 - Pick a list to add everyone you import to it.
