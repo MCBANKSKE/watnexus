@@ -47,7 +47,7 @@
                     <span class="wn-avatar" style="--hue: {{ \App\Filament\Pages\Chat::avatarHue($c) }}">{{ \App\Filament\Pages\Chat::initials($c) }}</span>
                     <span class="wn-item__body">
                         <span class="wn-item__row">
-                            <span class="wn-item__name">{{ \App\Filament\Pages\Chat::displayName($c) }}</span>
+                            <span class="wn-item__name">{{ \App\Filament\Pages\Chat::displayName($c) }} <small class="wn-flag">{{ \App\Filament\Pages\Chat::flag($c) }}</small></span>
                             <span class="wn-item__time">{{ $item->last_message_at?->isToday() ? $item->last_message_at->format('H:i') : $item->last_message_at?->format('M j') }}</span>
                         </span>
                         <span class="wn-item__row">
@@ -93,12 +93,21 @@
                 <form class="wn-newchat__card" wire:submit="startNewChat">
                     <h3>Start a conversation</h3>
                     <p>WhatsApp lets businesses start a conversation only with an <strong>approved template</strong>. After you send it, the customer's reply opens a 24-hour window for normal chat.</p>
-                    <label class="wn-field">
+                    <div class="wn-field">
                         <span>WhatsApp number</span>
-                        <input type="tel" wire:model="newChatPhone" placeholder="+{{ $this->dialCode }} 712 345 678" autofocus autocomplete="off">
-                        <small>Include the country code. Local numbers like 0712… are treated as +{{ $this->dialCode }}.</small>
+                        <div class="wn-phone">
+                            @if (count($this->countryOptions))
+                                <select wire:model="newChatCountry" aria-label="Country">
+                                    @foreach ($this->countryOptions as $iso => $label)
+                                        <option value="{{ $iso }}">{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                            @endif
+                            <input type="tel" wire:model="newChatPhone" placeholder="712 345 678" autofocus autocomplete="off" aria-label="Phone number">
+                        </div>
+                        <small>Customers in any country: pick their country, or type the full number starting with + (e.g. +44 7911 123456).</small>
                         @error('newChatPhone')<em>{{ $message }}</em>@enderror
-                    </label>
+                    </div>
                     <label class="wn-field">
                         <span>Name <small>(optional)</small></span>
                         <input type="text" wire:model="newChatName" placeholder="Customer name" autocomplete="off">
@@ -120,6 +129,7 @@
                     <strong>{{ \App\Filament\Pages\Chat::displayName($contact) }}</strong>
                     <span>
                         @if ($contact && ($contact->name || $contact->whatsapp_name))+{{ $contact->phone }} · @endif
+                        @if ($country = \App\Filament\Pages\Chat::countryLabel($contact)){{ $country }} · @endif
                         via {{ $conversation->whatsappPhoneNumber?->phone_number ?? 'unknown number' }}
                     </span>
                 </div>
@@ -322,6 +332,10 @@
     .wn-newchat__actions { display: flex; justify-content: flex-end; gap: 8px; }
     .wn-field { display: grid; gap: 5px; }
     .wn-field > span { font-weight: 600; font-size: .84rem; }
+    .wn-phone { display: flex; gap: 6px; }
+    .wn-phone select { flex: 0 0 44%; min-width: 0; padding: 10px 8px; border-radius: 10px; border: 1px solid var(--wn-line); background: var(--wn-soft); color: var(--wn-text); font: inherit; font-size: .85rem; }
+    .wn-phone input { flex: 1; min-width: 0; }
+    .wn-flag { font-size: .85em; }
     .wn-field input { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--wn-line); background: var(--wn-soft); color: var(--wn-text); font: inherit; }
     .wn-field input:focus { outline: none; border-color: var(--wn-brand); background: var(--wn-bg); box-shadow: 0 0 0 3px var(--wn-brand-soft); }
     .wn-field small { color: var(--wn-muted); font-size: .74rem; }

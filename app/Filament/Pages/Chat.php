@@ -56,6 +56,8 @@ class Chat extends Page
 
     public string $newChatName = '';
 
+    public string $newChatCountry = '';
+
     public ?int $selectedTemplateId = null;
 
     /** @var array<int, string> */
@@ -192,6 +194,27 @@ class Chat extends Page
     }
 
     #[Computed]
+    public function countryOptions(): array
+    {
+        return \App\Support\Countries::options();
+    }
+
+    /**
+     * "🇬🇧 United Kingdom" for a contact's number.
+     */
+    public static function countryLabel(?Contact $contact): ?string
+    {
+        $country = $contact ? \App\Support\Countries::detect($contact->phone) : null;
+
+        return $country ? trim($country['emoji'].' '.$country['name']) : null;
+    }
+
+    public static function flag(?Contact $contact): string
+    {
+        return $contact ? (\App\Support\Countries::detect($contact->phone)['emoji'] ?? '') : '';
+    }
+
+    #[Computed]
     public function dialCode(): string
     {
         return auth()->user()?->activeCompany()?->dialCode() ?? '254';
@@ -272,6 +295,7 @@ class Chat extends Page
         $this->selectedConversationId = null;
         $this->newChatPhone = '';
         $this->newChatName = '';
+        $this->newChatCountry = auth()->user()?->activeCompany()?->countryIso2() ?? 'KE';
         $this->resetErrorBag();
     }
 
@@ -294,9 +318,12 @@ class Chat extends Page
             'newChatName' => ['nullable', 'string', 'max:255'],
         ], [], ['newChatPhone' => 'WhatsApp number', 'newChatName' => 'name']);
 
+        $code = \App\Support\Countries::codeFor($this->newChatCountry) ?? $company->dialCode();
+        $international = \App\Support\Phone::withCountry($this->newChatPhone, $code);
+
         try {
             $sender = $outbound->resolveSender($company);
-            $contact = $outbound->contactFor($company, $this->newChatPhone, trim($this->newChatName) ?: null);
+            $contact = $outbound->contactFor($company, '+'.$international, trim($this->newChatName) ?: null);
         } catch (\RuntimeException $e) {
             $this->addError('newChatPhone', $e->getMessage());
 

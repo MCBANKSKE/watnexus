@@ -77,6 +77,16 @@ class Company extends Model
     }
 
     /**
+     * ISO country used to pre-select phone pickers (e.g. "KE").
+     */
+    public function countryIso2(): string
+    {
+        $iso = strtoupper((string) $this->country?->iso2);
+
+        return $iso !== '' ? $iso : (string) config('app.default_country', 'KE');
+    }
+
+    /**
      * Check whether the company is active.
      */
     public function isActive(): bool

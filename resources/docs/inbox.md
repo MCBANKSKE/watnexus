@@ -10,6 +10,10 @@ When customers reply to a campaign, an OTP or any message, their messages appear
 - Use the template picker to send an approved template (templates **without** variables).
 - **Close** a conversation when it's handled; it reopens automatically when the customer writes again.
 
+## Start a new chat
+
+Click **+ New chat**, pick the customer's country (or type the number with `+` and the country code) and continue. You can message customers in any country WhatsApp supports. The first message must be an approved template; once the customer replies you can chat freely for 24 hours.
+
 ## The 24-hour rule
 
 WhatsApp lets you send **free-form** replies only within **24 hours** of the customer's last message. After that, the customer must receive a **template** first. If a free-text reply fails with a re-engagement error, send a template to restart the conversation.
