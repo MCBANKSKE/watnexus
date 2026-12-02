@@ -2,32 +2,42 @@
 
 namespace App\Filament\Pages;
 
-use App\Jobs\SendWhatsAppMessageJob;
+use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Models\MessageTemplate;
 use App\Models\WhatsAppPhoneNumber;
+use App\Services\Messaging\OutboundMessageService;
+use App\Services\Messaging\TemplateComponentBuilder;
 use App\Services\WhatsApp\Messaging\MarkMessageAsReadService;
-use Filament\Pages\Page;
+use BackedEnum;
 use Filament\Notifications\Notification;
-use Filament\Schemas\Concerns\InteractsWithSchemas;
-use Filament\Schemas\Contracts\HasSchemas;
+use Filament\Pages\Page;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use InvalidArgumentException;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Throwable;
-use BackedEnum;
 use UnitEnum;
 
-class Chat extends Page implements HasSchemas
+/**
+ * Shared WhatsApp inbox: conversations on the left, the selected chat on
+ * the right. Free-text replies are only possible inside WhatsApp's
+ * 24-hour customer service window; otherwise an approved template must
+ * be sent.
+ */
+class Chat extends Page
 {
-    use InteractsWithSchemas;
-
     protected string $view = 'filament.admin.pages.chat';
 
     protected static ?string $navigationLabel = 'Chat';
 
+    protected static ?string $title = 'Chat';
+
     protected static string|UnitEnum|null $navigationGroup = 'Messaging';
 
-   protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-chat-bubble-left-right';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-chat-bubble-left-right';
 
     protected static ?int $navigationSort = 5;
 
@@ -36,132 +46,196 @@ class Chat extends Page implements HasSchemas
 
     public string $message = '';
 
-    public ?int $selectedPhoneNumberId = null;
+    public string $search = '';
+
+    public string $filter = 'open';
 
     public ?int $selectedTemplateId = null;
 
-    public string $filter = 'all';
+    /** @var array<int, string> */
+    public array $templateVariables = [];
+
+    public static function getNavigationBadge(): ?string
+    {
+        $unread = (int) Conversation::query()->sum('unread_count');
+
+        return $unread ? (string) $unread : null;
+    }
+
+    public function getHeading(): string|\Illuminate\Contracts\Support\Htmlable|null
+    {
+        return null;
+    }
+
+    public function getMaxContentWidth(): \Filament\Support\Enums\Width|string|null
+    {
+        return \Filament\Support\Enums\Width::Full;
+    }
 
     public function mount(): void
     {
-        $first = $this->getConversationsQuery()->first();
+        $requested = request()->integer('conversation');
 
-        $this->selectedConversationId = $first?->id;
-
-        if ($first) {
-            $this->openConversation($first->id);
+        if ($requested && Conversation::query()->whereKey($requested)->exists()) {
+            $this->openConversation($requested);
         }
     }
 
-    public function getCompanyId(): ?int
-    {
-        $user = auth()->user();
+    // ------------------------------------------------------------------
+    // Data
+    // ------------------------------------------------------------------
 
-        return $user?->companies()
-            ->wherePivot('is_active', true)
-            ->value('companies.id');
-    }
-
-    protected function getConversationsQuery()
+    protected function conversationsQuery(): Builder
     {
         return Conversation::query()
-            ->where('company_id', $this->getCompanyId())
-            ->with(['contact', 'whatsappPhoneNumber'])
-            ->when($this->filter !== 'all', fn ($q) => $q->where('status', $this->filter))
+            ->with(['contact' => fn ($q) => $q->withTrashed(), 'whatsappPhoneNumber'])
+            ->when($this->filter === 'unread', fn ($q) => $q->where('unread_count', '>', 0))
+            ->when(in_array($this->filter, ['open', 'pending', 'closed'], true), fn ($q) => $q->where('status', $this->filter))
+            ->when(trim($this->search) !== '', function ($q) {
+                $term = '%'.trim($this->search).'%';
+                $digits = preg_replace('/\D+/', '', $this->search);
+
+                $q->where(function ($q) use ($term, $digits) {
+                    $q->where('last_message', 'like', $term)
+                        ->orWhereHas('contact', function ($c) use ($term, $digits) {
+                            $c->where('name', 'like', $term)->orWhere('whatsapp_name', 'like', $term);
+
+                            if ($digits !== '') {
+                                $c->orWhere('phone', 'like', '%'.$digits.'%');
+                            }
+                        });
+                });
+            })
+            ->orderByRaw('last_message_at IS NULL')
             ->orderByDesc('last_message_at')
             ->orderByDesc('id');
     }
 
-    public function getConversationsProperty(): Collection
+    #[Computed]
+    public function conversations(): Collection
     {
-        return $this->getConversationsQuery()->limit(100)->get();
+        return $this->conversationsQuery()->limit(150)->get();
     }
 
-    public function getSelectedConversationProperty(): ?Conversation
+    #[Computed]
+    public function counts(): array
     {
-        if (!$this->selectedConversationId) {
-            return null;
-        }
-
-        return Conversation::query()
-            ->where('company_id', $this->getCompanyId())
-            ->with(['contact', 'whatsappPhoneNumber'])
-            ->find($this->selectedConversationId);
+        return [
+            'open' => Conversation::query()->where('status', 'open')->count(),
+            'unread' => Conversation::query()->where('unread_count', '>', 0)->count(),
+            'pending' => Conversation::query()->where('status', 'pending')->count(),
+            'closed' => Conversation::query()->where('status', 'closed')->count(),
+            'all' => Conversation::query()->count(),
+        ];
     }
 
-    public function getMessagesProperty(): Collection
+    #[Computed]
+    public function selectedConversation(): ?Conversation
+    {
+        return $this->selectedConversationId
+            ? Conversation::query()
+                ->with(['contact' => fn ($q) => $q->withTrashed(), 'whatsappPhoneNumber'])
+                ->find($this->selectedConversationId)
+            : null;
+    }
+
+    #[Computed]
+    public function messages(): Collection
     {
         $conversation = $this->selectedConversation;
 
-        if (!$conversation) {
+        if (! $conversation) {
             return collect();
         }
 
-        return $conversation->messages()
-            ->with('sender')
-            ->orderBy('created_at')
+        // Latest 200 messages, oldest first.
+        return Message::query()
+            ->where('conversation_id', $conversation->id)
+            ->with(['messageTemplate:id,name', 'sender:id,name'])
+            ->latest('id')
             ->limit(200)
-            ->get();
+            ->get()
+            ->reverse()
+            ->values();
     }
 
-    public function getConnectedPhoneNumbersProperty(): Collection
+    /**
+     * When the customer's 24-hour service window closes (null if closed).
+     */
+    #[Computed]
+    public function windowClosesAt(): ?\Illuminate\Support\Carbon
     {
-        return WhatsAppPhoneNumber::query()
-            ->where('company_id', $this->getCompanyId())
-            ->where('status', 'connected')
-            ->get();
+        $conversation = $this->selectedConversation;
+
+        if (! $conversation) {
+            return null;
+        }
+
+        $lastInbound = Message::query()
+            ->where('conversation_id', $conversation->id)
+            ->where('direction', 'inbound')
+            ->max('created_at');
+
+        if (! $lastInbound) {
+            return null;
+        }
+
+        $closes = \Illuminate\Support\Carbon::parse($lastInbound)->addDay();
+
+        return $closes->isFuture() ? $closes : null;
     }
 
-    public function getApprovedTemplatesProperty(): Collection
+    #[Computed]
+    public function approvedTemplates(): Collection
     {
-        return \App\Models\MessageTemplate::query()
-            ->where('company_id', $this->getCompanyId())
+        return MessageTemplate::query()
             ->where('status', 'approved')
-            ->get(['id', 'name', 'language']);
+            ->where('category', '!=', 'authentication')
+            ->orderBy('name')
+            ->get();
     }
+
+    #[Computed]
+    public function selectedTemplate(): ?MessageTemplate
+    {
+        return $this->selectedTemplateId
+            ? $this->approvedTemplates->firstWhere('id', $this->selectedTemplateId)
+            : null;
+    }
+
+    // ------------------------------------------------------------------
+    // Actions
+    // ------------------------------------------------------------------
 
     public function selectConversation(int $id): void
     {
         $this->openConversation($id);
     }
 
-    public function setFilter(string $filter): void
+    public function closeConversationPanel(): void
     {
-        $this->filter = $filter;
+        $this->selectedConversationId = null;
     }
 
-    protected function openConversation(int $id): void
+    public function setFilter(string $filter): void
     {
-        $this->selectedConversationId = $id;
+        $this->filter = in_array($filter, ['open', 'unread', 'pending', 'closed', 'all'], true) ? $filter : 'open';
+    }
 
-        $conversation = $this->selectedConversation;
+    public function updatedSelectedTemplateId(): void
+    {
+        $count = $this->selectedTemplate?->bodyPlaceholderCount() ?? 0;
+        $this->templateVariables = array_slice(array_pad($this->templateVariables, $count, ''), 0, $count);
+    }
 
-        if (!$conversation || $conversation->unread_count === 0) {
+    public function setStatus(string $status): void
+    {
+        if (! in_array($status, ['open', 'pending', 'closed'], true) || ! $this->selectedConversation) {
             return;
         }
 
-        // Reset the unread counter and send read receipts to Meta.
-        $unread = $conversation->messages()
-            ->where('direction', 'inbound')
-            ->whereNull('read_at')
-            ->whereNotNull('whatsapp_message_id')
-            ->get();
-
-        foreach ($unread as $inbound) {
-            $phoneNumber = $conversation->whatsappPhoneNumber;
-
-            if ($phoneNumber && $inbound->whatsapp_message_id) {
-                try {
-                    app(MarkMessageAsReadService::class)->handle($phoneNumber, $inbound->whatsapp_message_id);
-                } catch (Throwable) {
-                    // Read receipt failures must not block the UI.
-                }
-            }
-
-            $inbound->forceFill(['read_at' => now()])->saveQuietly();
-        }
-
-        $conversation->forceFill(['unread_count' => 0])->saveQuietly();
+        $this->selectedConversation->update(['status' => $status]);
+        unset($this->selectedConversation, $this->conversations, $this->counts);
     }
 
     public function sendMessage(): void
@@ -169,98 +243,193 @@ class Chat extends Page implements HasSchemas
         $conversation = $this->selectedConversation;
         $body = trim($this->message);
 
-        if (!$conversation || $body === '') {
+        if (! $conversation || $body === '') {
             return;
         }
 
-        $phoneNumber = $this->resolvePhoneNumber();
+        if (mb_strlen($body) > 4096) {
+            Notification::make()->title('Messages can be at most 4,096 characters.')->danger()->send();
 
-        if (!$phoneNumber) {
+            return;
+        }
+
+        if (! $this->windowClosesAt) {
             Notification::make()
-                ->title('No connected WhatsApp number')
-                ->body('Connect and sync a WhatsApp Business Account first.')
+                ->title('The 24-hour reply window is closed')
+                ->body('WhatsApp only allows free-text replies within 24 hours of the customer\'s last message. Send an approved template instead.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        $this->queue($conversation, [
+            'type' => 'text',
+            'body' => $body,
+        ]);
+
+        $this->message = '';
+    }
+
+    public function sendTemplate(TemplateComponentBuilder $builder): void
+    {
+        $conversation = $this->selectedConversation;
+        $template = $this->selectedTemplate;
+
+        if (! $conversation || ! $template) {
+            return;
+        }
+
+        $expected = $template->bodyPlaceholderCount();
+        $filled = array_filter(array_slice($this->templateVariables, 0, $expected), fn ($v) => trim((string) $v) !== '');
+
+        if (count($filled) < $expected) {
+            Notification::make()
+                ->title('Fill in the template variables')
+                ->body("This template needs {$expected} value(s).")
                 ->danger()
                 ->send();
 
             return;
         }
 
-        $message = Message::create([
-            'company_id' => $conversation->company_id,
-            'conversation_id' => $conversation->id,
-            'whatsapp_phone_number_id' => $phoneNumber->id,
-            'contact_id' => $conversation->contact_id,
-            'sender_id' => auth()->id(),
-            'direction' => 'outbound',
-            'type' => 'text',
-            'status' => 'queued',
-            'body' => $body,
-            'queued_at' => now(),
-        ]);
+        $contact = $conversation->contact;
+        $variables = $builder->personalise($this->templateVariables, $contact ?? new Contact);
 
-        SendWhatsAppMessageJob::dispatch($message, $phoneNumber);
+        try {
+            $components = $builder->build($template, $variables);
+        } catch (InvalidArgumentException $e) {
+            Notification::make()->title('Fill in the template variables')->body($e->getMessage())->danger()->send();
 
-        $this->message = '';
-    }
-
-    public function sendTemplate(): void
-    {
-        $conversation = $this->selectedConversation;
-
-        if (!$conversation || !$this->selectedTemplateId) {
             return;
         }
 
-        $template = \App\Models\MessageTemplate::query()
-            ->where('company_id', $this->getCompanyId())
-            ->where('status', 'approved')
-            ->find($this->selectedTemplateId);
+        $body = preg_replace_callback(
+            '/\{\{\s*(\d+)\s*\}\}/',
+            fn ($m) => $variables[(int) $m[1] - 1] ?? $m[0],
+            $template->bodyText()
+        );
 
-        $phoneNumber = $this->resolvePhoneNumber();
-
-        if (!$template || !$phoneNumber) {
-            return;
-        }
-
-        $message = Message::create([
-            'company_id' => $conversation->company_id,
-            'conversation_id' => $conversation->id,
-            'whatsapp_phone_number_id' => $phoneNumber->id,
-            'contact_id' => $conversation->contact_id,
-            'message_template_id' => $template->id,
-            'sender_id' => auth()->id(),
-            'direction' => 'outbound',
+        $this->queue($conversation, [
             'type' => 'template',
-            'status' => 'queued',
-            'body' => $template->body,
-            'queued_at' => now(),
+            'message_template_id' => $template->id,
+            'body' => $body,
+            'metadata' => ['template_components' => $components],
         ]);
 
-        SendWhatsAppMessageJob::dispatch($message, $phoneNumber);
+        $this->selectedTemplateId = null;
+        $this->templateVariables = [];
     }
 
-    public function toggleConversationStatus(): void
+    /**
+     * Queue an outbound message on the conversation's own number.
+     */
+    protected function queue(Conversation $conversation, array $attributes): void
     {
-        $conversation = $this->selectedConversation;
+        $sender = $conversation->whatsappPhoneNumber;
 
-        if (!$conversation) {
+        if (! $sender || $sender->status !== 'connected') {
+            Notification::make()->title('This conversation\'s WhatsApp number is not connected.')->danger()->send();
+
             return;
         }
 
-        $conversation->update([
-            'status' => $conversation->isOpen() ? 'closed' : 'open',
-        ]);
-    }
+        $contact = $conversation->contact;
 
-    protected function resolvePhoneNumber(): ?WhatsAppPhoneNumber
-    {
-        if ($this->selectedPhoneNumberId) {
-            return WhatsAppPhoneNumber::query()
-                ->where('company_id', $this->getCompanyId())
-                ->where('status', 'connected')
-                ->find($this->selectedPhoneNumberId);
+        if (! $contact || $contact->status === 'blocked') {
+            Notification::make()->title('This contact is blocked or deleted.')->warning()->send();
+
+            return;
         }
 
-        return $this->connectedPhoneNumbers->first();
+        app(OutboundMessageService::class)->queue(
+            $conversation->company()->first(),
+            $sender,
+            $contact,
+            $attributes,
+            auth()->id()
+        );
+
+        if ($conversation->status !== 'open') {
+            $conversation->update(['status' => 'open']);
+        }
+
+        unset($this->messages, $this->conversations, $this->selectedConversation);
+    }
+
+    protected function openConversation(int $id): void
+    {
+        $this->selectedConversationId = $id;
+        $this->message = '';
+        $this->selectedTemplateId = null;
+        $this->templateVariables = [];
+        unset($this->selectedConversation, $this->messages, $this->windowClosesAt);
+
+        $conversation = $this->selectedConversation;
+
+        if (! $conversation || $conversation->unread_count === 0) {
+            return;
+        }
+
+        // Send read receipts to Meta for unread customer messages.
+        $unread = Message::query()
+            ->where('conversation_id', $conversation->id)
+            ->where('direction', 'inbound')
+            ->whereNull('read_at')
+            ->whereNotNull('whatsapp_message_id')
+            ->latest('id')
+            ->limit(20)
+            ->get();
+
+        $phoneNumber = $conversation->whatsappPhoneNumber;
+
+        foreach ($unread as $inbound) {
+            if ($phoneNumber) {
+                try {
+                    app(MarkMessageAsReadService::class)->handle($phoneNumber, $inbound->whatsapp_message_id);
+                } catch (Throwable) {
+                    // A failed read receipt must never block the inbox.
+                }
+            }
+        }
+
+        Message::query()
+            ->where('conversation_id', $conversation->id)
+            ->where('direction', 'inbound')
+            ->whereNull('read_at')
+            ->update(['read_at' => now()]);
+
+        $conversation->forceFill(['unread_count' => 0])->saveQuietly();
+        unset($this->conversations, $this->counts);
+    }
+
+    // ------------------------------------------------------------------
+    // View helpers
+    // ------------------------------------------------------------------
+
+    public static function initials(?Contact $contact): string
+    {
+        $name = trim((string) ($contact?->name ?: $contact?->whatsapp_name));
+
+        if ($name === '') {
+            return '#';
+        }
+
+        $parts = preg_split('/\s+/', $name);
+
+        return mb_strtoupper(mb_substr($parts[0], 0, 1).(isset($parts[1]) ? mb_substr($parts[1], 0, 1) : ''));
+    }
+
+    public static function displayName(?Contact $contact): string
+    {
+        return $contact?->name ?: ($contact?->whatsapp_name ?: ($contact ? '+'.$contact->phone : 'Unknown'));
+    }
+
+    /**
+     * A stable pastel colour per contact.
+     */
+    public static function avatarHue(?Contact $contact): int
+    {
+        return $contact ? (crc32((string) $contact->phone) % 360) : 150;
     }
 }

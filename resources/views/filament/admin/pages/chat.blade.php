@@ -1,265 +1,385 @@
 <x-filament-panels::page>
-    <x-slot name="header">
-        <div class="flex items-center justify-between w-full">
-            <h2 class="text-2xl font-bold">Chat</h2>
-            <div class="flex items-center space-x-3">
-                <span class="text-sm text-gray-500">
-                    {{ $this->conversations->count() }} conversations
-                </span>
-                <button wire:click="refreshConversations" class="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                    </svg>
+@php
+    $conversation = $this->selectedConversation;
+    $closesAt = $this->windowClosesAt;
+    $filters = ['open' => 'Open', 'unread' => 'Unread', 'pending' => 'Pending', 'closed' => 'Closed', 'all' => 'All'];
+    $statusLabel = ['open' => 'Open', 'pending' => 'Pending', 'closed' => 'Closed'];
+    $firstNameToken = '{'.'{contact.first_name}'.'}';
+    $mediaLabels = ['image' => '📷 Photo', 'video' => '🎬 Video', 'audio' => '🎵 Audio', 'document' => '📄 Document', 'sticker' => '🙂 Sticker', 'location' => '📍 Location', 'interactive' => '🔘 Button reply'];
+@endphp
+
+<div class="wn-chat {{ $conversation ? 'has-selection' : '' }}" wire:poll.10s.visible>
+
+    {{-- ============ Conversation list ============ --}}
+    <aside class="wn-list" aria-label="Conversations">
+        <div class="wn-list__head">
+            <div class="wn-list__title">
+                <h2>Inbox</h2>
+                <span>{{ number_format($this->counts['all']) }} conversations</span>
+            </div>
+            <label class="wn-search">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input type="search" wire:model.live.debounce.400ms="search" placeholder="Search name, number or message" aria-label="Search conversations">
+            </label>
+            <div class="wn-filters" role="tablist">
+                @foreach ($filters as $key => $label)
+                    <button type="button" role="tab" wire:click="setFilter('{{ $key }}')" aria-selected="{{ $filter === $key ? 'true' : 'false' }}" class="wn-chip {{ $filter === $key ? 'is-active' : '' }}">
+                        {{ $label }}
+                        @if (($this->counts[$key] ?? 0) > 0 && $key !== 'all')
+                            <b>{{ $this->counts[$key] }}</b>
+                        @endif
+                    </button>
+                @endforeach
+            </div>
+        </div>
+
+        <div class="wn-list__items">
+            @forelse ($this->conversations as $item)
+                @php $c = $item->contact; @endphp
+                <button type="button" wire:key="conv-{{ $item->id }}" wire:click="selectConversation({{ $item->id }})"
+                        class="wn-item {{ $selectedConversationId === $item->id ? 'is-active' : '' }} {{ $item->unread_count ? 'is-unread' : '' }}">
+                    <span class="wn-avatar" style="--hue: {{ \App\Filament\Pages\Chat::avatarHue($c) }}">{{ \App\Filament\Pages\Chat::initials($c) }}</span>
+                    <span class="wn-item__body">
+                        <span class="wn-item__row">
+                            <span class="wn-item__name">{{ \App\Filament\Pages\Chat::displayName($c) }}</span>
+                            <span class="wn-item__time">{{ $item->last_message_at?->isToday() ? $item->last_message_at->format('H:i') : $item->last_message_at?->format('M j') }}</span>
+                        </span>
+                        <span class="wn-item__row">
+                            <span class="wn-item__preview">
+                                @if ($item->last_message_direction === 'outbound')<span class="wn-you">You:</span>@endif
+                                {{ \Illuminate\Support\Str::limit($item->last_message ?: 'No messages yet', 70) }}
+                            </span>
+                            @if ($item->unread_count)
+                                <span class="wn-badge">{{ $item->unread_count }}</span>
+                            @elseif ($item->status !== 'open')
+                                <span class="wn-tag wn-tag--{{ $item->status }}">{{ $statusLabel[$item->status] ?? $item->status }}</span>
+                            @endif
+                        </span>
+                    </span>
                 </button>
-            </div>
-        </div>
-    </x-slot>
-
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 h-[calc(100vh-220px)]">
-        <!-- Conversations List -->
-        <div class="lg:col-span-1 h-full">
-            <div class="bg-white rounded-xl shadow-sm border border-gray-200 h-full flex flex-col overflow-hidden">
-                <!-- Search & Filter -->
-                <div class="p-4 border-b border-gray-200 space-y-3">
-                    <div class="relative">
-                        <input 
-                            wire:model.live="search" 
-                            type="text" 
-                            placeholder="Search conversations..." 
-                            class="w-full pl-10 pr-4 py-2.5 bg-gray-50 border-0 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:bg-white transition"
-                        >
-                        <svg class="absolute left-3 top-3 h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                        </svg>
-                    </div>
-                    
-                    <div class="flex space-x-1">
-                        <button wire:click="setFilter('all')" class="px-3 py-1.5 text-xs font-medium rounded-full transition {{ $filter === 'all' ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-600 hover:bg-gray-200' }}">
-                            All
-                        </button>
-                        <button wire:click="setFilter('open')" class="px-3 py-1.5 text-xs font-medium rounded-full transition {{ $filter === 'open' ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-600 hover:bg-gray-200' }}">
-                            Open
-                        </button>
-                        <button wire:click="setFilter('pending')" class="px-3 py-1.5 text-xs font-medium rounded-full transition {{ $filter === 'pending' ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-600 hover:bg-gray-200' }}">
-                            Pending
-                        </button>
-                        <button wire:click="setFilter('closed')" class="px-3 py-1.5 text-xs font-medium rounded-full transition {{ $filter === 'closed' ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-600 hover:bg-gray-200' }}">
-                            Closed
-                        </button>
-                    </div>
+            @empty
+                <div class="wn-empty-list">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/></svg>
+                    @if (trim($search) !== '')
+                        <p>No conversations match “{{ $search }}”.</p>
+                    @elseif ($filter !== 'all')
+                        <p>No {{ strtolower($filters[$filter]) }} conversations.</p>
+                        <button type="button" class="wn-link" wire:click="setFilter('all')">Show all</button>
+                    @else
+                        <p>No conversations yet.</p>
+                        <small>They appear here when you send a campaign or a customer messages your number.</small>
+                    @endif
                 </div>
-
-                <!-- Conversations -->
-                <div class="flex-1 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-300 hover:scrollbar-thumb-gray-400">
-                    @forelse($this->conversations as $conversation)
-                        <div 
-                            wire:click="selectConversation({{ $conversation->id }})"
-                            class="relative px-4 py-3 cursor-pointer transition hover:bg-gray-50 border-b border-gray-100 {{ $this->selectedConversationId === $conversation->id ? 'bg-indigo-50 border-l-4 border-l-indigo-500' : '' }}"
-                        >
-                            <div class="flex items-start space-x-3">
-                                <!-- Avatar -->
-                                <div class="flex-shrink-0">
-                                    <div class="w-10 h-10 rounded-full bg-gradient-to-r from-indigo-400 to-purple-400 flex items-center justify-center text-white font-semibold text-sm">
-                                        {{ strtoupper(substr($conversation->contact->name ?? 'U', 0, 2)) }}
-                                    </div>
-                                </div>
-                                
-                                <div class="flex-1 min-w-0">
-                                    <div class="flex items-center justify-between">
-                                        <h4 class="text-sm font-semibold text-gray-900 truncate">
-                                            {{ $conversation->contact->name ?? 'Unknown' }}
-                                        </h4>
-                                        <span class="text-xs text-gray-400 flex-shrink-0 ml-2">
-                                            {{ $conversation->last_message_at?->diffForHumans() }}
-                                        </span>
-                                    </div>
-                                    <div class="flex items-center justify-between mt-0.5">
-                                        <p class="text-sm text-gray-500 truncate">
-                                            {{ $conversation->last_message ?: 'No messages yet' }}
-                                        </p>
-                                        @if($conversation->unread_count > 0)
-                                            <span class="flex-shrink-0 ml-2 px-2 py-0.5 text-xs font-bold rounded-full bg-red-500 text-white">
-                                                {{ $conversation->unread_count }}
-                                            </span>
-                                        @endif
-                                    </div>
-                                    <div class="flex items-center space-x-2 mt-1">
-                                        @if($conversation->status === 'pending')
-                                            <span class="text-[10px] font-medium text-yellow-600 bg-yellow-100 px-2 py-0.5 rounded-full">Pending</span>
-                                        @elseif($conversation->status === 'closed')
-                                            <span class="text-[10px] font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">Closed</span>
-                                        @else
-                                            <span class="text-[10px] font-medium text-green-600 bg-green-100 px-2 py-0.5 rounded-full">Active</span>
-                                        @endif
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    @empty
-                        <div class="flex flex-col items-center justify-center h-full text-center p-8">
-                            <svg class="w-12 h-12 text-gray-300 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                            </svg>
-                            <p class="text-sm text-gray-500">No conversations found</p>
-                        </div>
-                    @endforelse
-                </div>
-            </div>
+            @endforelse
         </div>
+    </aside>
 
-        <!-- Chat Area -->
-        <div class="lg:col-span-2 h-full">
-            @if($this->selectedConversation)
-                <div class="bg-white rounded-xl shadow-sm border border-gray-200 h-full flex flex-col overflow-hidden">
-                    <!-- Chat Header -->
-                    <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-white to-gray-50">
-                        <div class="flex items-center space-x-3">
-                            <div class="w-10 h-10 rounded-full bg-gradient-to-r from-indigo-400 to-purple-400 flex items-center justify-center text-white font-semibold">
-                                {{ strtoupper(substr($this->selectedConversation->contact->name ?? 'U', 0, 2)) }}
-                            </div>
-                            <div>
-                                <h3 class="font-semibold text-gray-900">{{ $this->selectedConversation->contact->name ?? 'Unknown' }}</h3>
-                                <div class="flex items-center space-x-2 text-xs">
-                                    <span class="text-gray-500">{{ $this->selectedConversation->contact->phone }}</span>
-                                    <span class="text-gray-300">•</span>
-                                    <span class="{{ $this->selectedConversation->isOpen() ? 'text-green-600' : 'text-gray-500' }}">
-                                        {{ $this->selectedConversation->isOpen() ? 'Online' : 'Offline' }}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="flex items-center space-x-2">
-                            <button wire:click="toggleConversationStatus" class="px-3 py-1.5 text-xs font-medium rounded-lg transition {{ $this->selectedConversation->isOpen() ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-green-50 text-green-600 hover:bg-green-100' }}">
-                                {{ $this->selectedConversation->isOpen() ? 'Close' : 'Open' }}
-                            </button>
-                            <button class="p-2 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100">
-                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
-                                </svg>
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Messages -->
-                    <div class="flex-1 overflow-y-auto p-6 space-y-3 bg-gray-50 scrollbar-thin scrollbar-thumb-gray-300 hover:scrollbar-thumb-gray-400" id="messages-container">
-                        @foreach($this->messages as $message)
-                            <div class="flex {{ $message->direction === 'outbound' ? 'justify-end' : 'justify-start' }} animate-fade-in">
-                                <div class="max-w-[70%] {{ $message->direction === 'outbound' ? 'bg-indigo-600 text-white rounded-2xl rounded-br-none' : 'bg-white text-gray-800 rounded-2xl rounded-bl-none shadow-sm border border-gray-200' }} px-4 py-2.5">
-                                    <div class="text-sm leading-relaxed">{{ $message->body }}</div>
-                                    <div class="flex items-center justify-end space-x-1 mt-1">
-                                        <span class="text-[10px] {{ $message->direction === 'outbound' ? 'text-indigo-200' : 'text-gray-400' }}">
-                                            {{ $message->created_at->format('H:i') }}
-                                        </span>
-                                        @if($message->direction === 'outbound')
-                                            <svg class="w-3 h-3 text-indigo-200" fill="currentColor" viewBox="0 0 20 20">
-                                                <path fill-rule="evenodd" d="M10.293 15.707a1 1 0 010-1.414L14.586 10l-4.293-4.293a1 1 0 111.414-1.414l5 5a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0z" clip-rule="evenodd" />
-                                            </svg>
-                                        @endif
-                                    </div>
-                                </div>
-                            </div>
+    {{-- ============ Chat panel ============ --}}
+    <section class="wn-panel" aria-label="Conversation">
+        @if ($conversation)
+            @php $contact = $conversation->contact; @endphp
+            <header class="wn-panel__head">
+                <button type="button" class="wn-icon-btn wn-back" wire:click="closeConversationPanel" aria-label="Back to conversations">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+                </button>
+                <span class="wn-avatar wn-avatar--lg" style="--hue: {{ \App\Filament\Pages\Chat::avatarHue($contact) }}">{{ \App\Filament\Pages\Chat::initials($contact) }}</span>
+                <div class="wn-panel__who">
+                    <strong>{{ \App\Filament\Pages\Chat::displayName($contact) }}</strong>
+                    <span>
+                        @if ($contact && ($contact->name || $contact->whatsapp_name))+{{ $contact->phone }} · @endif
+                        via {{ $conversation->whatsappPhoneNumber?->phone_number ?? 'unknown number' }}
+                    </span>
+                </div>
+                <div class="wn-panel__actions">
+                    <select class="wn-status wn-status--{{ $conversation->status }}" aria-label="Conversation status" wire:change="setStatus($event.target.value)">
+                        @foreach ($statusLabel as $key => $label)
+                            <option value="{{ $key }}" @selected($conversation->status === $key)>{{ $label }}</option>
                         @endforeach
-                        <div x-data x-init="$el.scrollIntoView({ behavior: 'smooth' })"></div>
-                    </div>
+                    </select>
+                    @if ($contact)
+                        <a class="wn-icon-btn" href="{{ \App\Filament\Resources\Contacts\ContactResource::getUrl('edit', ['record' => $contact]) }}" title="Contact details" aria-label="Contact details">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/></svg>
+                        </a>
+                    @endif
+                </div>
+            </header>
 
-                    <!-- Message Input -->
-                    <div class="p-4 border-t border-gray-200 bg-white">
-                        <div class="space-y-3">
-                            <!-- Phone Number & Template Selection -->
-                            <div class="grid grid-cols-2 gap-3">
-                                <select wire:model="selectedPhoneNumberId" class="text-sm rounded-lg border-gray-200 bg-gray-50 focus:border-indigo-500 focus:ring-indigo-500 transition">
-                                    <option value="">📱 Select Number</option>
-                                    @foreach($this->connectedPhoneNumbers as $phoneNumber)
-                                        <option value="{{ $phoneNumber->id }}">{{ $phoneNumber->phone_number }}</option>
+            <div class="wn-messages" wire:key="msgs-{{ $conversation->id }}-{{ $this->messages->count() }}-{{ $this->messages->last()?->status }}"
+                 x-data x-init="$nextTick(() => { $el.scrollTop = $el.scrollHeight })">
+                @php $lastDay = null; @endphp
+                @forelse ($this->messages as $msg)
+                    @php
+                        $day = $msg->created_at->isToday() ? 'Today' : ($msg->created_at->isYesterday() ? 'Yesterday' : $msg->created_at->format('l, M j, Y'));
+                        $out = $msg->direction === 'outbound';
+                    @endphp
+                    @if ($day !== $lastDay)
+                        <div class="wn-day"><span>{{ $day }}</span></div>
+                        @php $lastDay = $day; @endphp
+                    @endif
+
+                    <div class="wn-row {{ $out ? 'is-out' : 'is-in' }}" wire:key="m-{{ $msg->id }}">
+                        <div class="wn-bubble {{ $msg->status === 'failed' ? 'is-failed' : '' }}">
+                            @if ($msg->type === 'template')
+                                <span class="wn-bubble__label">Template{{ $msg->messageTemplate?->name ? ' · '.$msg->messageTemplate->name : '' }}</span>
+                            @elseif (isset($mediaLabels[$msg->type]))
+                                <span class="wn-bubble__label">{{ $mediaLabels[$msg->type] }}</span>
+                            @endif
+
+                            @if ($msg->media_url)
+                                <a class="wn-bubble__media" href="{{ $msg->media_url }}" target="_blank" rel="noopener">Open {{ $msg->type }}</a>
+                            @endif
+
+                            @if (filled($msg->body))
+                                <div class="wn-bubble__text">{!! nl2br(e($msg->body)) !!}</div>
+                            @elseif (! isset($mediaLabels[$msg->type]) && ! $msg->media_url)
+                                <div class="wn-bubble__text wn-muted">Unsupported message</div>
+                            @endif
+
+                            @if ($msg->status === 'failed')
+                                <div class="wn-bubble__error">Not delivered{{ $msg->error_message ? ': '.\Illuminate\Support\Str::limit($msg->error_message, 160) : '' }}</div>
+                            @endif
+
+                            <div class="wn-bubble__meta">
+                                @if ($out && $msg->sender)<span>{{ $msg->sender->name }} ·</span>@endif
+                                <time datetime="{{ $msg->created_at->toIso8601String() }}" title="{{ $msg->created_at->format('M j, Y H:i') }}">{{ $msg->created_at->format('H:i') }}</time>
+                                @if ($out)
+                                    @switch($msg->status)
+                                        @case('read')
+                                            <svg class="wn-tick is-read" viewBox="0 0 18 12" aria-label="Read"><path d="M1 6.5l3.5 3.5L11 3M7 10l1 0.5L16 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                            @break
+                                        @case('delivered')
+                                            <svg class="wn-tick" viewBox="0 0 18 12" aria-label="Delivered"><path d="M1 6.5l3.5 3.5L11 3M7 10l1 0.5L16 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                            @break
+                                        @case('sent')
+                                            <svg class="wn-tick" viewBox="0 0 18 12" aria-label="Sent"><path d="M3 6.5l3.5 3.5L14 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                            @break
+                                        @case('failed')
+                                            <svg class="wn-tick is-failed" viewBox="0 0 24 24" aria-label="Failed"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v6M12 16.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                                            @break
+                                        @default
+                                            <svg class="wn-tick" viewBox="0 0 24 24" aria-label="Sending"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8v4l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                                    @endswitch
+                                @endif
+                            </div>
+                        </div>
+                    </div>
+                @empty
+                    <div class="wn-empty-chat">No messages in this conversation yet.</div>
+                @endforelse
+            </div>
+
+            <footer class="wn-composer">
+                @if ($closesAt)
+                    <div class="wn-window is-open">
+                        <span class="wn-dot"></span>
+                        Reply window open — closes {{ $closesAt->diffForHumans() }}
+                    </div>
+                @else
+                    <div class="wn-window is-closed">
+                        <span class="wn-dot"></span>
+                        The 24-hour reply window is closed. Start the conversation again with an approved template.
+                    </div>
+                @endif
+
+                <div x-data="{ templateOpen: {{ $closesAt ? 'false' : 'true' }} }">
+                    @if ($closesAt)
+                        <form class="wn-input" wire:submit="sendMessage">
+                            <textarea wire:model="message" rows="1" maxlength="4096" placeholder="Type a message"
+                                      x-on:input="$el.style.height = 'auto'; $el.style.height = Math.min($el.scrollHeight, 160) + 'px'"
+                                      x-on:keydown.enter="if (! $event.shiftKey) { $event.preventDefault(); $wire.sendMessage().then(() => { $el.style.height = 'auto' }) }"
+                                      aria-label="Message"></textarea>
+                            <button type="button" class="wn-icon-btn" x-on:click="templateOpen = ! templateOpen" title="Send a template" aria-label="Send a template">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+                            </button>
+                            <button type="submit" class="wn-send" aria-label="Send" wire:loading.attr="disabled" wire:target="sendMessage">
+                                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
+                            </button>
+                        </form>
+                        <p class="wn-hint">Enter to send · Shift + Enter for a new line</p>
+                    @endif
+
+                    <div class="wn-template" x-show="templateOpen" x-cloak>
+                        @if ($this->approvedTemplates->isEmpty())
+                            <p class="wn-muted">No approved templates yet. <a class="wn-link" href="{{ \App\Filament\Resources\MessageTemplates\MessageTemplateResource::getUrl('create') }}">Create one</a> and submit it to Meta.</p>
+                        @else
+                            <div class="wn-template__row">
+                                <select wire:model.live="selectedTemplateId" aria-label="Template">
+                                    <option value="">Choose an approved template…</option>
+                                    @foreach ($this->approvedTemplates as $t)
+                                        <option value="{{ $t->id }}">{{ $t->name }} ({{ $t->language }})</option>
                                     @endforeach
                                 </select>
-
-                                @if($this->approvedTemplates->count() > 0)
-                                    <select wire:model="selectedTemplateId" class="text-sm rounded-lg border-gray-200 bg-gray-50 focus:border-indigo-500 focus:ring-indigo-500 transition">
-                                        <option value="">📋 Select Template</option>
-                                        @foreach($this->approvedTemplates as $template)
-                                            <option value="{{ $template->id }}">{{ $template->name }}</option>
+                                <button type="button" class="wn-send wn-send--text" wire:click="sendTemplate" @disabled(! $this->selectedTemplate) wire:loading.attr="disabled" wire:target="sendTemplate">Send template</button>
+                            </div>
+                            @if ($this->selectedTemplate)
+                                <div class="wn-template__preview">{{ $this->selectedTemplate->bodyText() }}</div>
+                                @if (count($templateVariables))
+                                    <div class="wn-template__vars">
+                                        @foreach ($templateVariables as $i => $value)
+                                            <label>
+                                                <span>&#123;&#123;{{ $i + 1 }}&#125;&#125;</span>
+                                                <input type="text" wire:model="templateVariables.{{ $i }}" placeholder="{{ $i === 0 ? $firstNameToken : 'Value' }}">
+                                            </label>
                                         @endforeach
-                                    </select>
+                                    </div>
+                                    <p class="wn-hint">Use <code>@{{contact.first_name}}</code> or <code>@{{contact.name}}</code> to personalise.</p>
                                 @endif
-                            </div>
-
-                            <!-- Input & Actions -->
-                            <div class="flex items-end space-x-2">
-                                <div class="flex-1 relative">
-                                    <input 
-                                        wire:model="message" 
-                                        type="text" 
-                                        placeholder="Type a message..." 
-                                        class="w-full pr-12 py-2.5 pl-4 rounded-lg border-gray-200 focus:border-indigo-500 focus:ring-indigo-500 transition bg-gray-50 focus:bg-white"
-                                        @keydown.enter="sendMessage"
-                                        wire:keydown.enter="sendMessage"
-                                    >
-                                    <button class="absolute right-2 top-2 p-1.5 text-gray-400 hover:text-indigo-500 rounded-lg hover:bg-indigo-50 transition">
-                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 4.5" />
-                                        </svg>
-                                    </button>
-                                </div>
-                                @if($this->selectedTemplateId)
-                                    <button wire:click="sendTemplate" class="px-4 py-2.5 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition flex items-center space-x-2 text-sm font-medium whitespace-nowrap">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                        </svg>
-                                        <span>Template</span>
-                                    </button>
-                                @endif
-                                <button wire:click="sendMessage" class="px-6 py-2.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition flex items-center space-x-2 text-sm font-medium">
-                                    <span>Send</span>
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-                                    </svg>
-                                </button>
-                            </div>
-                            
-                            <!-- Character counter -->
-                            <div class="text-xs text-gray-400 text-right">
-                                {{ strlen($message ?? '') }}/160 characters
-                            </div>
-                        </div>
+                            @endif
+                        @endif
                     </div>
                 </div>
-            @else
-                <div class="bg-white rounded-xl shadow-sm border border-gray-200 h-full flex flex-col items-center justify-center p-12">
-                    <div class="w-24 h-24 bg-gradient-to-br from-indigo-100 to-purple-100 rounded-full flex items-center justify-center mb-6">
-                        <svg class="w-12 h-12 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                        </svg>
-                    </div>
-                    <h3 class="text-lg font-semibold text-gray-700 mb-2">No Conversation Selected</h3>
-                    <p class="text-sm text-gray-500 max-w-sm text-center">Select a conversation from the list to start chatting, or wait for a new message to arrive.</p>
+            </footer>
+        @else
+            <div class="wn-placeholder">
+                <div class="wn-placeholder__icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/><path d="M8.5 10h7M8.5 13.5h4.5"/></svg>
                 </div>
-            @endif
-        </div>
-    </div>
+                <h3>Select a conversation</h3>
+                <p>Replies from customers appear here in real time. You can answer freely within 24 hours of their last message, or start a conversation with an approved template.</p>
+            </div>
+        @endif
+    </section>
+</div>
 
-    @push('styles')
-    <style>
-        .scrollbar-thin::-webkit-scrollbar {
-            width: 4px;
-        }
-        .scrollbar-thin::-webkit-scrollbar-track {
-            background: transparent;
-        }
-        .scrollbar-thin::-webkit-scrollbar-thumb {
-            background: #d1d5db;
-            border-radius: 9999px;
-        }
-        .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-            background: #9ca3af;
-        }
-        @keyframes fade-in {
-            from { opacity: 0; transform: translateY(8px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .animate-fade-in {
-            animation: fade-in 0.3s ease-out;
-        }
-    </style>
-    @endpush
+<style>
+    .wn-chat {
+        --wn-bg: #ffffff; --wn-soft: #f4f7f5; --wn-line: #e3e9e6; --wn-text: #10201a; --wn-muted: #64746d;
+        --wn-brand: #16a34a; --wn-brand-soft: #e7f8ee; --wn-wall: #efeae2; --wn-in: #ffffff; --wn-out: #d9fdd3;
+        --wn-read: #34b7f1; --wn-danger: #dc2626;
+        display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+        height: calc(100dvh - 8.5rem); min-height: 520px;
+        border: 1px solid var(--wn-line); border-radius: 18px; overflow: hidden; background: var(--wn-bg); color: var(--wn-text);
+        box-shadow: 0 1px 2px rgba(16, 32, 26, .04), 0 12px 32px rgba(16, 32, 26, .06);
+        font-size: .9rem;
+    }
+    .dark .wn-chat {
+        --wn-bg: #111b21; --wn-soft: #18242b; --wn-line: #233138; --wn-text: #e9edef; --wn-muted: #8696a0;
+        --wn-brand: #22c55e; --wn-brand-soft: rgba(34, 197, 94, .14); --wn-wall: #0b141a; --wn-in: #202c33; --wn-out: #005c4b;
+    }
+    .wn-chat [x-cloak] { display: none !important; }
+    .wn-chat button { font: inherit; }
+
+    /* List */
+    .wn-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--wn-line); background: var(--wn-bg); }
+    .wn-list__head { padding: 16px 16px 10px; display: grid; gap: 12px; border-bottom: 1px solid var(--wn-line); }
+    .wn-list__title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .wn-list__title h2 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; margin: 0; }
+    .wn-list__title span { color: var(--wn-muted); font-size: .78rem; }
+    .wn-search { position: relative; display: block; }
+    .wn-search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 17px; height: 17px; color: var(--wn-muted); }
+    .wn-search input { width: 100%; padding: 9px 12px 9px 36px; border-radius: 10px; border: 1px solid transparent; background: var(--wn-soft); color: var(--wn-text); font-size: .88rem; }
+    .wn-search input:focus { outline: none; border-color: var(--wn-brand); background: var(--wn-bg); box-shadow: 0 0 0 3px var(--wn-brand-soft); }
+    .wn-filters { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+    .wn-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 0; background: var(--wn-soft); color: var(--wn-muted); font-size: .8rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .wn-chip b { background: var(--wn-line); color: var(--wn-text); border-radius: 999px; padding: 0 6px; font-size: .72rem; }
+    .wn-chip.is-active { background: var(--wn-brand-soft); color: var(--wn-brand); }
+    .wn-chip.is-active b { background: var(--wn-brand); color: #fff; }
+    .wn-list__items { flex: 1; overflow-y: auto; padding: 6px; }
+    .wn-item { width: 100%; display: flex; gap: 12px; align-items: center; padding: 10px; border: 0; border-radius: 12px; background: none; color: inherit; text-align: left; cursor: pointer; }
+    .wn-item:hover { background: var(--wn-soft); }
+    .wn-item.is-active { background: var(--wn-brand-soft); }
+    .wn-item__body { flex: 1; min-width: 0; display: grid; gap: 2px; }
+    .wn-item__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+    .wn-item__name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wn-item__time { flex-shrink: 0; font-size: .72rem; color: var(--wn-muted); }
+    .wn-item.is-unread .wn-item__time { color: var(--wn-brand); font-weight: 700; }
+    .wn-item__preview { color: var(--wn-muted); font-size: .82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wn-item.is-unread .wn-item__preview { color: var(--wn-text); font-weight: 500; }
+    .wn-you { color: var(--wn-muted); font-weight: 600; margin-right: 3px; }
+    .wn-badge { flex-shrink: 0; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--wn-brand); color: #fff; font-size: .72rem; font-weight: 700; display: grid; place-items: center; }
+    .wn-tag { flex-shrink: 0; font-size: .68rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--wn-soft); color: var(--wn-muted); }
+    .wn-tag--pending { background: #fef3c7; color: #92400e; }
+    .dark .wn-tag--pending { background: rgba(245, 158, 11, .15); color: #fcd34d; }
+    .wn-avatar { --hue: 150; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: .85rem; color: hsl(var(--hue) 45% 28%); background: hsl(var(--hue) 60% 88%); }
+    .dark .wn-avatar { color: hsl(var(--hue) 60% 85%); background: hsl(var(--hue) 30% 26%); }
+    .wn-avatar--lg { width: 42px; height: 42px; }
+    .wn-empty-list { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 48px 20px; color: var(--wn-muted); }
+    .wn-empty-list svg { width: 40px; height: 40px; opacity: .6; }
+    .wn-empty-list p { margin: 0; color: var(--wn-text); font-weight: 600; }
+    .wn-link { border: 0; background: none; padding: 0; color: var(--wn-brand); font-weight: 600; cursor: pointer; text-decoration: none; }
+
+    /* Panel */
+    .wn-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--wn-wall); }
+    .wn-panel__head { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--wn-bg); border-bottom: 1px solid var(--wn-line); }
+    .wn-panel__who { flex: 1; min-width: 0; display: grid; }
+    .wn-panel__who strong { font-size: .98rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wn-panel__who span { color: var(--wn-muted); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wn-panel__actions { display: flex; align-items: center; gap: 6px; }
+    .wn-status { appearance: none; border: 1px solid var(--wn-line); border-radius: 999px; padding: 5px 28px 5px 12px; font-size: .78rem; font-weight: 700; cursor: pointer; background: var(--wn-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364746d' stroke-width='2.4'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 9px center / 13px; color: var(--wn-text); }
+    .wn-status--open { background-color: var(--wn-brand-soft); color: var(--wn-brand); border-color: transparent; }
+    .wn-status--pending { background-color: #fef3c7; color: #92400e; border-color: transparent; }
+    .wn-icon-btn { flex-shrink: 0; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; border: 0; background: none; color: var(--wn-muted); cursor: pointer; }
+    .wn-icon-btn:hover { background: var(--wn-soft); color: var(--wn-text); }
+    .wn-icon-btn svg { width: 20px; height: 20px; }
+    .wn-back { display: none; }
+
+    .wn-messages { flex: 1; overflow-y: auto; padding: 18px clamp(12px, 4vw, 56px); display: flex; flex-direction: column; gap: 3px;
+        background-image: radial-gradient(rgba(0, 0, 0, .035) 1px, transparent 1px); background-size: 18px 18px; }
+    .dark .wn-messages { background-image: radial-gradient(rgba(255, 255, 255, .03) 1px, transparent 1px); }
+    .wn-day { display: flex; justify-content: center; margin: 12px 0 8px; }
+    .wn-day span { background: var(--wn-bg); color: var(--wn-muted); font-size: .72rem; font-weight: 600; padding: 4px 12px; border-radius: 8px; box-shadow: 0 1px 1px rgba(0, 0, 0, .06); }
+    .wn-row { display: flex; }
+    .wn-row.is-out { justify-content: flex-end; }
+    .wn-row + .wn-row.is-in, .wn-row + .wn-row.is-out { margin-top: 2px; }
+    .wn-row.is-in + .wn-row.is-out, .wn-row.is-out + .wn-row.is-in { margin-top: 8px; }
+    .wn-bubble { position: relative; max-width: min(72%, 560px); padding: 7px 10px 5px; border-radius: 10px; background: var(--wn-in); box-shadow: 0 1px 1px rgba(0, 0, 0, .08); line-height: 1.45; }
+    .wn-row.is-in .wn-bubble { border-top-left-radius: 3px; }
+    .wn-row.is-out .wn-bubble { background: var(--wn-out); border-top-right-radius: 3px; }
+    .wn-bubble.is-failed { box-shadow: 0 0 0 1px rgba(220, 38, 38, .45); }
+    .wn-bubble__label { display: block; font-size: .7rem; font-weight: 700; color: var(--wn-brand); margin-bottom: 2px; text-transform: none; }
+    .wn-bubble__text { white-space: normal; overflow-wrap: anywhere; }
+    .wn-bubble__media { display: inline-block; margin: 2px 0 4px; color: var(--wn-brand); font-weight: 600; font-size: .82rem; }
+    .wn-bubble__error { margin-top: 4px; font-size: .76rem; color: var(--wn-danger); }
+    .wn-bubble__meta { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 2px; font-size: .68rem; color: var(--wn-muted); }
+    .wn-tick { width: 16px; height: 11px; color: var(--wn-muted); }
+    .wn-tick.is-read { color: var(--wn-read); }
+    .wn-tick.is-failed { width: 13px; height: 13px; color: var(--wn-danger); }
+    .wn-muted { color: var(--wn-muted); }
+    .wn-empty-chat { margin: auto; color: var(--wn-muted); background: var(--wn-bg); padding: 8px 14px; border-radius: 10px; }
+
+    /* Composer */
+    .wn-composer { background: var(--wn-bg); border-top: 1px solid var(--wn-line); padding: 10px 16px 12px; display: grid; gap: 8px; }
+    .wn-window { display: flex; align-items: center; gap: 8px; font-size: .78rem; font-weight: 600; }
+    .wn-window.is-open { color: var(--wn-brand); }
+    .wn-window.is-closed { color: #b45309; }
+    .dark .wn-window.is-closed { color: #fbbf24; }
+    .wn-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 20%, transparent); }
+    .wn-input { display: flex; align-items: flex-end; gap: 6px; }
+    .wn-input textarea { flex: 1; resize: none; min-height: 42px; max-height: 160px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--wn-line); background: var(--wn-soft); color: var(--wn-text); font: inherit; line-height: 1.4; }
+    .wn-input textarea:focus { outline: none; border-color: var(--wn-brand); background: var(--wn-bg); box-shadow: 0 0 0 3px var(--wn-brand-soft); }
+    .wn-send { flex-shrink: 0; width: 42px; height: 42px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--wn-brand); color: #fff; cursor: pointer; }
+    .wn-send:hover { filter: brightness(1.05); }
+    .wn-send:disabled { opacity: .5; cursor: not-allowed; }
+    .wn-send svg { width: 20px; height: 20px; }
+    .wn-send--text { width: auto; padding: 0 16px; border-radius: 10px; font-weight: 700; font-size: .85rem; }
+    .wn-hint { margin: 0; color: var(--wn-muted); font-size: .72rem; }
+    .wn-hint code { font-size: .72rem; background: var(--wn-soft); padding: 1px 4px; border-radius: 4px; }
+    .wn-template { display: grid; gap: 8px; padding: 10px; border-radius: 12px; background: var(--wn-soft); border: 1px solid var(--wn-line); }
+    .wn-template__row { display: flex; gap: 8px; }
+    .wn-template select, .wn-template input { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--wn-line); background: var(--wn-bg); color: var(--wn-text); font: inherit; font-size: .86rem; }
+    .wn-template select:focus, .wn-template input:focus { outline: none; border-color: var(--wn-brand); }
+    .wn-template__preview { background: var(--wn-out); border-radius: 10px; padding: 8px 10px; white-space: pre-line; font-size: .85rem; }
+    .wn-template__vars { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+    .wn-template__vars label { display: flex; align-items: center; gap: 6px; }
+    .wn-template__vars span { font-family: ui-monospace, monospace; font-size: .78rem; color: var(--wn-muted); }
+
+    .wn-placeholder { margin: auto; max-width: 380px; text-align: center; padding: 24px; color: var(--wn-muted); }
+    .wn-placeholder__icon { width: 84px; height: 84px; margin: 0 auto 18px; border-radius: 50%; display: grid; place-items: center; background: var(--wn-bg); color: var(--wn-brand); box-shadow: 0 8px 24px rgba(0, 0, 0, .06); }
+    .wn-placeholder__icon svg { width: 40px; height: 40px; }
+    .wn-placeholder h3 { margin: 0 0 6px; color: var(--wn-text); font-size: 1.1rem; font-weight: 700; }
+    .wn-placeholder p { margin: 0; line-height: 1.55; }
+
+    /* Phone / tablet: one pane at a time */
+    @media (max-width: 900px) {
+        .wn-chat { grid-template-columns: 1fr; height: calc(100dvh - 7.5rem); border-radius: 14px; }
+        .wn-chat.has-selection .wn-list { display: none; }
+        .wn-chat:not(.has-selection) .wn-panel { display: none; }
+        .wn-back { display: grid; }
+        .wn-bubble { max-width: 85%; }
+        .wn-template__row { flex-direction: column; }
+        .wn-panel__head { padding: 8px 10px; gap: 8px; }
+        .wn-status { padding: 4px 22px 4px 9px; background-position: right 6px center; }
+        .wn-panel__actions .wn-icon-btn { display: none; }
+    }
+</style>
 </x-filament-panels::page>
