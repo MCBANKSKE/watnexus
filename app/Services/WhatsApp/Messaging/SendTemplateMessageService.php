@@ -4,6 +4,7 @@ namespace App\Services\WhatsApp\Messaging;
 
 use App\Models\WhatsAppPhoneNumber;
 use App\Services\WhatsApp\Concerns\InteractsWithWhatsAppApi;
+use App\Support\Phone;
 use RuntimeException;
 
 /**
@@ -40,17 +41,14 @@ class SendTemplateMessageService
             $this->apiBaseUrl().'/'.$phoneNumber->phone_number_id.'/messages',
             [
                 'messaging_product' => 'whatsapp',
-                'to' => $to,
+                'recipient_type' => 'individual',
+                'to' => Phone::normalize($to),
                 'type' => 'template',
                 'template' => $template,
             ]
         );
 
-        if (! $response->successful()) {
-            throw new RuntimeException(
-                'Failed to send WhatsApp template message: '.$response->body()
-            );
-        }
+        $this->ensureSuccessful($response, 'WhatsApp rejected the message');
 
         return $response->json();
     }

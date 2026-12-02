@@ -2,46 +2,53 @@
 
 namespace App\Filament\Resources\Contacts\Schemas;
 
-use Filament\Schemas\Schema;
-use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Schema;
+use Illuminate\Validation\Rules\Unique;
 
 class ContactForm
 {
     public static function configure(Schema $schema): Schema
     {
         return $schema
-            ->schema([
+            ->columns(2)
+            ->components([
                 TextInput::make('name')
-                    ->required()
                     ->maxLength(255),
                 TextInput::make('phone')
+                    ->label('WhatsApp number')
                     ->required()
                     ->tel()
-                    ->maxLength(255),
+                    ->maxLength(20)
+                    ->helperText('International format with country code, e.g. +254712345678.')
+                    ->dehydrateStateUsing(fn (?string $state) => \App\Support\Phone::normalize($state))
+                    ->unique(
+                        table: 'contacts',
+                        column: 'phone',
+                        ignoreRecord: true,
+                        modifyRuleUsing: fn (Unique $rule) => $rule->where('company_id', auth()->user()?->activeCompany()?->id)
+                    ),
                 TextInput::make('email')
                     ->email()
                     ->maxLength(255),
-                TextInput::make('wa_id')
-                    ->label('WhatsApp ID')
-                    ->maxLength(255),
-                TextInput::make('whatsapp_name')
-                    ->label('WhatsApp Name')
-                    ->maxLength(255),
                 Select::make('status')
                     ->options([
-                        'active' => 'Active',
-                        'inactive' => 'Inactive',
-                        'blocked' => 'Blocked',
+                        'active' => 'Active (can receive campaigns)',
+                        'blocked' => 'Blocked / opted out',
+                        'archived' => 'Archived',
                     ])
                     ->default('active')
                     ->required(),
-                TextInput::make('country_code')
-                    ->maxLength(10),
-                Textarea::make('metadata')
-                    ->label('Metadata (JSON)')
-                    ->rows(3),
+                Select::make('contactLists')
+                    ->label('Lists')
+                    ->relationship('contactLists', 'name')
+                    ->multiple()
+                    ->preload(),
+                TextInput::make('whatsapp_name')
+                    ->label('WhatsApp profile name')
+                    ->disabled()
+                    ->dehydrated(false),
             ]);
     }
 }

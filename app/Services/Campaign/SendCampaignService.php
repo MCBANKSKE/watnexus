@@ -2,193 +2,248 @@
 
 namespace App\Services\Campaign;
 
+use App\Jobs\DispatchCampaignJob;
 use App\Jobs\FinalizeCampaignJob;
 use App\Jobs\SendWhatsAppMessageJob;
 use App\Models\Campaign;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
-use App\Models\WhatsAppAccount;
+use App\Models\Scopes\CompanyScope;
 use App\Models\WhatsAppPhoneNumber;
+use App\Services\Messaging\TemplateComponentBuilder;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 use RuntimeException;
 
 /**
- * Dispatch a campaign to its recipients.
+ * Dispatch a campaign (bulk template message) to its recipients.
  *
- * The campaign is marked `running` when dispatched; every recipient
- * message is created in chunked batches and queued for delivery, and
- * a FinalizeCampaignJob completes the campaign once all messages
- * reach a terminal status. Recipients are never fully loaded into
- * memory, so very large campaigns are safe.
+ * `handle()` validates the campaign and marks it running; the recipient
+ * fan-out happens in DispatchCampaignJob (in the background) so very
+ * large audiences never block the HTTP request. Each recipient gets its
+ * own queued message with personalised template parameters, and a
+ * FinalizeCampaignJob completes the campaign once every message has
+ * reached a terminal status.
  */
 class SendCampaignService
 {
-    /**
-     * Number of recipients processed per chunk.
-     */
     protected const CHUNK_SIZE = 200;
 
+    public function __construct(
+        protected TemplateComponentBuilder $builder,
+        protected CampaignStatsService $stats,
+    ) {}
+
+    /**
+     * Validate and start sending a campaign.
+     */
     public function handle(Campaign $campaign): Campaign
     {
-        if ($campaign->isCompleted() || $campaign->isRunning()) {
+        if (! $campaign->canBeSent()) {
             throw new RuntimeException('Campaign has already been dispatched.');
         }
 
-        if (! $campaign->messageTemplate?->isApproved()) {
-            throw new RuntimeException(
-                'Campaign requires an approved message template.'
-            );
+        $template = $campaign->messageTemplate()->withoutGlobalScopes()->first();
+
+        if (! $template?->isApproved()) {
+            throw new RuntimeException('Campaign requires a template that Meta has approved.');
         }
 
-        $phoneNumber = $this->resolveDefaultPhoneNumber($campaign);
+        $phoneNumber = $this->resolvePhoneNumber($campaign);
+
+        // Fail fast if the variables do not fit the template.
+        try {
+            $this->builder->build($template, $this->builder->personalise(
+                $campaign->template_variables ?? [],
+                new Contact(['name' => 'Test', 'phone' => '10000000'])
+            ), [], $campaign->settings['header_media_url'] ?? null, $campaign->settings['button_params'] ?? []);
+        } catch (InvalidArgumentException $e) {
+            throw new RuntimeException($e->getMessage());
+        }
+
+        if (! $this->hasRecipients($campaign)) {
+            throw new RuntimeException('Add at least one contact or contact list before sending.');
+        }
 
         $campaign->update([
             'status' => 'running',
             'started_at' => now(),
+            'whatsapp_phone_number_id' => $phoneNumber->id,
         ]);
 
-        $total = $this->dispatchToRecipients($campaign, $phoneNumber);
-
-        $campaign->update(['total_recipients' => $total]);
-
-        // Finalize (mark completed) once every message reaches a
-        // terminal status — handled asynchronously by the worker.
-        FinalizeCampaignJob::dispatch($campaign);
+        DispatchCampaignJob::dispatch($campaign);
 
         return $campaign;
     }
 
     /**
-     * Chunk through direct contacts and contact-list members,
-     * queueing one message per unique recipient.
+     * Create and queue one message per unique, active recipient.
+     * Called from DispatchCampaignJob.
      */
-    protected function dispatchToRecipients(
-        Campaign $campaign,
-        WhatsAppPhoneNumber $phoneNumber
-    ): int {
-        $seenContactIds = [];
+    public function dispatchToRecipients(Campaign $campaign): int
+    {
+        $template = $campaign->messageTemplate()->withoutGlobalScopes()->firstOrFail();
+        $phoneNumber = $this->resolvePhoneNumber($campaign);
+
+        $seen = [];
         $total = 0;
 
-        $processChunk = function ($contacts) use (
-            $campaign,
-            $phoneNumber,
-            &$seenContactIds,
-            &$total
-        ): void {
+        $process = function ($contacts) use ($campaign, $template, $phoneNumber, &$seen, &$total): void {
             foreach ($contacts as $contact) {
-                if (isset($seenContactIds[$contact->id])) {
+                if (isset($seen[$contact->id])) {
                     continue;
                 }
 
-                $seenContactIds[$contact->id] = true;
-                $total++;
+                $seen[$contact->id] = true;
 
-                $this->sendToRecipient($campaign, $phoneNumber, $contact);
+                // Respect opt-outs / blocked contacts.
+                if ($contact->status !== 'active') {
+                    $this->syncPivot($campaign, $contact, ['status' => 'cancelled', 'error_message' => 'Contact is '.$contact->status.'.']);
+
+                    continue;
+                }
+
+                $total++;
+                $this->sendToRecipient($campaign, $template, $phoneNumber, $contact);
             }
         };
 
-        $campaign->contacts()
-            ->chunkById(self::CHUNK_SIZE, $processChunk, 'contacts.id');
+        $campaign->contacts()->withoutGlobalScopes()
+            ->chunkById(self::CHUNK_SIZE, $process, 'contacts.id', 'id');
 
-        foreach ($campaign->contactLists as $list) {
-            $list->contacts()
-                ->chunkById(self::CHUNK_SIZE, $processChunk, 'contacts.id');
+        foreach ($campaign->contactLists()->withoutGlobalScopes()->get() as $list) {
+            $list->contacts()->withoutGlobalScopes()
+                ->chunkById(self::CHUNK_SIZE, $process, 'contacts.id', 'id');
         }
+
+        $campaign->update(['total_recipients' => $total]);
+        $this->stats->recount($campaign);
+
+        FinalizeCampaignJob::dispatch($campaign)->delay(now()->addSeconds(30));
 
         return $total;
     }
 
     /**
-     * Pick the company's first connected phone number.
+     * The campaign's chosen sender, else the company default, else any
+     * connected number.
      */
-    protected function resolveDefaultPhoneNumber(Campaign $campaign): WhatsAppPhoneNumber
+    public function resolvePhoneNumber(Campaign $campaign): WhatsAppPhoneNumber
     {
-        $phoneNumber = WhatsAppAccount::query()
+        $query = WhatsAppPhoneNumber::withoutGlobalScope(CompanyScope::class)
             ->where('company_id', $campaign->company_id)
-            ->first()?->phoneNumbers()
-            ->where('status', 'connected')
-            ->first();
+            ->where('status', 'connected');
+
+        $phoneNumber = $campaign->whatsapp_phone_number_id
+            ? (clone $query)->whereKey($campaign->whatsapp_phone_number_id)->first()
+            : null;
+
+        $phoneNumber ??= (clone $query)->orderByDesc('is_default')->orderBy('id')->first();
 
         if (! $phoneNumber) {
-            throw new RuntimeException(
-                'No connected WhatsApp phone number is available for this campaign.'
-            );
+            throw new RuntimeException('No connected WhatsApp phone number is available for this campaign.');
         }
 
         return $phoneNumber;
     }
 
-    /**
-     * Persist the recipient message and queue it for delivery.
-     */
-    protected function sendToRecipient(
-        Campaign $campaign,
-        WhatsAppPhoneNumber $phoneNumber,
-        Contact $contact
-    ): void {
-        $message = Message::create([
-            'company_id' => $campaign->company_id,
-            'conversation_id' => $this->resolveConversationId($campaign, $phoneNumber, $contact),
-            'whatsapp_phone_number_id' => $phoneNumber->id,
-            'contact_id' => $contact->id,
-            'message_template_id' => $campaign->message_template_id,
-            'sender_id' => $campaign->created_by,
-            'direction' => 'outbound',
-            'type' => 'template',
-            'status' => 'queued',
-            'body' => $campaign->messageTemplate?->body,
-            'queued_at' => now(),
-        ]);
-
-        $this->syncPivot($campaign, $contact, [
-            'status' => 'queued',
-            'message_id' => $message->id,
-            'queued_at' => now(),
-        ]);
-
-        // Link the message to the campaign so campaign stats
-        // can be updated from webhook status receipts.
-        if (! $campaign->messages()->whereKey($message->id)->exists()) {
-            $campaign->messages()->attach($message->id);
-        }
-
-        // Only dispatch once the surrounding transaction commits
-        // (safe even when called outside a transaction).
-        DB::afterCommit(function () use ($message, $phoneNumber) {
-            SendWhatsAppMessageJob::dispatch($message, $phoneNumber);
-        });
+    protected function hasRecipients(Campaign $campaign): bool
+    {
+        return $campaign->contacts()->withoutGlobalScopes()->exists()
+            || $campaign->contactLists()->withoutGlobalScopes()->whereHas('contacts')->exists();
     }
 
     /**
-     * Resolve (or create) the conversation for a campaign recipient.
+     * Persist the recipient message and queue it for delivery.
      */
-    protected function resolveConversationId(
-        Campaign $campaign,
-        WhatsAppPhoneNumber $phoneNumber,
-        Contact $contact
-    ): int {
-        $conversation = Conversation::query()->firstOrCreate(
+    protected function sendToRecipient(Campaign $campaign, $template, WhatsAppPhoneNumber $phoneNumber, Contact $contact): void
+    {
+        $variables = $this->builder->personalise($campaign->template_variables ?? [], $contact);
+
+        try {
+            $components = $this->builder->build(
+                $template,
+                $variables,
+                [],
+                $campaign->settings['header_media_url'] ?? null,
+                $campaign->settings['button_params'] ?? []
+            );
+        } catch (InvalidArgumentException $e) {
+            $this->syncPivot($campaign, $contact, ['status' => 'failed', 'failed_at' => now(), 'error_message' => $e->getMessage()]);
+
+            return;
+        }
+
+        $message = DB::transaction(function () use ($campaign, $template, $phoneNumber, $contact, $variables, $components) {
+            $message = Message::create([
+                'company_id' => $campaign->company_id,
+                'conversation_id' => $this->resolveConversationId($campaign, $phoneNumber, $contact),
+                'whatsapp_phone_number_id' => $phoneNumber->id,
+                'contact_id' => $contact->id,
+                'message_template_id' => $template->id,
+                'sender_id' => $campaign->created_by,
+                'direction' => 'outbound',
+                'type' => 'template',
+                'status' => 'queued',
+                'body' => $this->renderBody($template->bodyText(), $variables),
+                'metadata' => [
+                    'campaign_id' => $campaign->id,
+                    'template_components' => $components,
+                ],
+                'queued_at' => now(),
+            ]);
+
+            $campaign->messages()->attach($message->id);
+
+            $this->syncPivot($campaign, $contact, [
+                'status' => 'queued',
+                'message_id' => $message->id,
+                'queued_at' => now(),
+                'error_message' => null,
+            ]);
+
+            return $message;
+        });
+
+        SendWhatsAppMessageJob::dispatch($message, $phoneNumber);
+    }
+
+    /**
+     * Human readable copy of what the recipient receives (for the inbox).
+     */
+    protected function renderBody(string $body, array $variables): string
+    {
+        return preg_replace_callback(
+            '/\{\{\s*(\d+)\s*\}\}/',
+            fn ($m) => $variables[(int) $m[1] - 1] ?? $m[0],
+            $body
+        ) ?? $body;
+    }
+
+    protected function resolveConversationId(Campaign $campaign, WhatsAppPhoneNumber $phoneNumber, Contact $contact): int
+    {
+        return Conversation::withoutGlobalScope(CompanyScope::class)->firstOrCreate(
             [
                 'company_id' => $campaign->company_id,
                 'whatsapp_phone_number_id' => $phoneNumber->id,
                 'contact_id' => $contact->id,
             ],
             ['status' => 'open']
-        );
-
-        return $conversation->id;
+        )->id;
     }
 
     /**
      * Create or update the campaign_contact pivot row for a recipient.
      */
-    protected function syncPivot(
-        Campaign $campaign,
-        Contact $contact,
-        array $attributes
-    ): void {
-        if ($campaign->contacts()->whereKey($contact->id)->exists()) {
+    protected function syncPivot(Campaign $campaign, Contact $contact, array $attributes): void
+    {
+        $exists = DB::table('campaign_contact')
+            ->where('campaign_id', $campaign->id)
+            ->where('contact_id', $contact->id)
+            ->exists();
+
+        if ($exists) {
             $campaign->contacts()->updateExistingPivot($contact->id, $attributes);
 
             return;

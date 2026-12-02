@@ -2,7 +2,9 @@
 
 namespace App\Filament\Resources\MessageTemplates\Pages;
 
+use App\Filament\Resources\MessageTemplates\Actions\TemplateActions;
 use App\Filament\Resources\MessageTemplates\MessageTemplateResource;
+use App\Models\MessageTemplate;
 use Filament\Actions\EditAction;
 use Filament\Resources\Pages\ViewRecord;
 
@@ -13,7 +15,8 @@ class ViewMessageTemplate extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            EditAction::make(),
+            TemplateActions::submit(),
+            EditAction::make()->visible(fn (MessageTemplate $record) => in_array($record->status, ['draft', 'rejected'], true)),
         ];
     }
 }

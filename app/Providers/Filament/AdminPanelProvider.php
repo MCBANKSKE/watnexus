@@ -31,7 +31,7 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->authGuard('web')
             ->authMiddleware([
-                'web',
+                \App\Http\Middleware\CheckCompanySetup::class,
                 Authenticate::class,
                 EnsureEmailIsVerified::class,
                 \App\Http\Middleware\VerifyRole::class . ':admin',
@@ -114,8 +114,15 @@ class AdminPanelProvider extends PanelProvider
                 \App\Filament\Pages\Chat::class,
             ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
+            ->navigationItems([
+                \Filament\Navigation\NavigationItem::make('Connect WhatsApp')
+                    ->url(fn () => route('whatsapp.connect'))
+                    ->icon('heroicon-o-link')
+                    ->group('WhatsApp Connection')
+                    ->sort(5),
+            ])
             ->widgets([
-               //
+                \App\Filament\Widgets\GettingStartedWidget::class,
             ])
             ->plugins([
               //

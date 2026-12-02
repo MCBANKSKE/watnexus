@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\Api\V1\StoreContactRequest;
 use App\Support\ApiResponse;
+use App\Support\Phone;
 use Illuminate\Http\Request;
 
 class ContactController extends ApiController
@@ -34,8 +35,8 @@ class ContactController extends ApiController
     {
         $data = $request->validated();
 
-        $contact = $this->company($request)->contacts()->updateOrCreate(
-            ['phone' => $data['phone']],
+        $contact = $this->company($request)->contacts()->withTrashed()->updateOrCreate(
+            ['phone' => Phone::normalize($data['phone'])],
             [
                 'name' => $data['name'] ?? null,
                 'wa_id' => $data['wa_id'] ?? null,
@@ -45,6 +46,14 @@ class ContactController extends ApiController
                 'status' => $data['status'] ?? 'active',
             ]
         );
+
+        if ($contact->trashed()) {
+            $contact->restore();
+        }
+
+        if (! empty($data['contact_list_ids'])) {
+            $contact->contactLists()->syncWithoutDetaching($data['contact_list_ids']);
+        }
 
         $status = $contact->wasRecentlyCreated ? 201 : 200;
 

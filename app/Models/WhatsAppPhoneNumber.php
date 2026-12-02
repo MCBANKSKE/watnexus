@@ -21,12 +21,32 @@ class WhatsAppPhoneNumber extends Model
         'quality_rating',
         'messaging_limit',
         'country_code',
+        'pin',
+        'code_verification_status',
+        'name_status',
+        'registered_at',
+        'is_default',
         'metadata',
+    ];
+
+    protected $hidden = [
+        'pin',
     ];
 
     protected $casts = [
         'metadata' => 'array',
+        'pin' => 'encrypted',
+        'registered_at' => 'datetime',
+        'is_default' => 'boolean',
     ];
+
+    /**
+     * Human friendly label, e.g. "+254 700 000000 (Acme)".
+     */
+    public function getLabelAttribute(): string
+    {
+        return trim($this->phone_number.($this->display_name ? ' ('.$this->display_name.')' : ''));
+    }
 
     /**
      * The WhatsApp Business Account.

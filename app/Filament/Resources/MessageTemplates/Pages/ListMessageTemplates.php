@@ -13,6 +13,7 @@ class ListMessageTemplates extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
+            \App\Filament\Resources\MessageTemplates\Actions\TemplateActions::sync(),
             CreateAction::make(),
         ];
     }

@@ -1,80 +1,64 @@
-# Connecting a Company to WhatsApp Cloud API
+# Running WatNexus and Connecting Companies to WhatsApp
 
-This application uses the **Meta system-user token** connection path. It is the supported operational path for a multi-company platform: each company supplies the WABA ID and a token generated for a system user that has access to that WABA. Do not use a personal Facebook user token in production.
+WatNexus is a multi-company platform. **You** (the platform owner) configure one Meta app once; every **company** that signs up then connects its own WhatsApp number in a few clicks through Meta's Embedded Signup. No company ever needs to find a WABA ID or create a token.
 
-## 1. Prepare Meta
+## 1. One-time platform setup in Meta
 
-1. Create a Meta app, add the **WhatsApp** product, and complete the required Business Verification steps for the company/WABA.
-2. In Meta Business Settings, create a system user for the company (or grant a platform-owned system user access to that company's WABA). Assign the app and WhatsApp permissions required for messaging and WABA management.
-3. Generate a production system-user access token for that user. Store it only in the application's WhatsApp Account form; it is encrypted at rest by the `WhatsAppAccount` model.
-4. Copy the **WhatsApp Business Account ID (WABA ID)** from WhatsApp Manager. The phone-number ID is different; the application retrieves it after connection.
+1. Create a Meta app of type **Business** at developers.facebook.com and add the **WhatsApp** product.
+2. Complete **Business Verification** for your business and request **Advanced access** for `whatsapp_business_management` and `whatsapp_business_messaging` (App Review). Until then only test numbers and your own business work.
+3. Become a **Tech Provider** (WhatsApp → Partner solutions / Tech Provider onboarding) so other businesses can onboard through your app.
+4. Add **Facebook Login for Business** and create a **Configuration** for "WhatsApp Embedded Signup". Copy its **Configuration ID**.
+5. In Facebook Login → Settings add your domain (e.g. `app.example.com`) to *Allowed domains for the JavaScript SDK* and add `https://app.example.com/whatsapp/oauth/callback` to *Valid OAuth redirect URIs*.
+6. WhatsApp → Configuration → Webhook: callback URL `https://app.example.com/api/v1/webhooks/whatsapp`, verify token = `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, and subscribe the fields **messages** and **message_template_status_update**.
 
 ## 2. Configure the application
-
-Set the following environment values and restart/re-cache configuration:
 
 ```dotenv
 APP_URL=https://app.example.com
 WHATSAPP_API_URL=https://graph.facebook.com
 WHATSAPP_GRAPH_VERSION=v23.0
 WHATSAPP_APP_ID=your_meta_app_id
-WHATSAPP_APP_SECRET=your_meta_app_secret
+WHATSAPP_APP_SECRET=your_meta_app_secret            # never exposed to browsers
 WHATSAPP_OAUTH_CONFIG_ID=your_embedded_signup_configuration_id
 WHATSAPP_WEBHOOK_VERIFY_TOKEN=a-long-random-secret
+QUEUE_CONNECTION=database                           # or redis in production
 ```
 
-`WHATSAPP_APP_SECRET` is used only to validate Meta's webhook signature; never send it to a browser. `WHATSAPP_WEBHOOK_VERIFY_TOKEN` is an application-chosen shared value used once during the webhook verification handshake.
-
-## Company connection options
-
-Company administrators can open **Admin → WhatsApp Accounts → Connect WhatsApp** and choose the connection method that best suits them:
-
-- **Continue with Meta** is the recommended option. It sends the administrator through Meta sign-in, where they select the business account to connect; they do not need to find a WABA ID or create a token.
-- **Scan a QR code** creates a short-lived embedded-signup QR code. Set `WHATSAPP_OAUTH_CONFIG_ID` to the embedded signup configuration ID from Meta before enabling this option.
-- **Manual setup** remains available for technical teams with an existing WABA ID and system-user token.
-
-After Meta completes either guided connection, WatNexus stores the credential encrypted and syncs the associated phone numbers.
-
-## 3. Connect a company
-
-1. Sign in as a user with an active membership for the target company.
-2. Open **Admin → WhatsApp Accounts → Create**.
-3. Enter an account label, WABA ID, and the system-user access token.
-4. Save. WatNexus calls `GET /{WABA_ID}` with that token. If Meta accepts it, it calls `GET /{WABA_ID}/phone_numbers`, stores the returned phone-number IDs, and marks the account connected. A rejected request remains `pending` and must not be used to send messages.
-5. Use the account table's **Test** and **Sync numbers** actions after changing a token or phone-number configuration.
-
-The create flow derives `company_id` from the authenticated active membership rather than form input. This is required to avoid connecting an account to another company.
-
-## 4. Enable Meta → WatNexus webhooks
-
-In the Meta app's WhatsApp configuration, set the callback URL to:
-
-```text
-https://app.example.com/api/v1/webhooks/whatsapp
-```
-
-Enter the exact `WHATSAPP_WEBHOOK_VERIFY_TOKEN` value and subscribe the app to the WhatsApp webhook fields needed by the product, at least **messages**. Meta sends a `GET` with `hub.mode`, `hub.verify_token`, and `hub.challenge`; WatNexus returns the challenge only when the token matches. Meta then sends signed `POST` deliveries. WatNexus validates `X-Hub-Signature-256` as HMAC-SHA256 of the raw body using `WHATSAPP_APP_SECRET`, persists the event, and queues processing.
-
-The callback must be publicly reachable over HTTPS. Do not put an authentication page, VPN-only gateway, or body-rewriting proxy in front of it. Ensure the queue worker is continuously running so accepted deliveries are processed:
+Run these processes permanently (Supervisor/systemd):
 
 ```bash
-php artisan queue:work
+php artisan queue:work --tries=1 --timeout=1800   # sends messages, processes webhooks, campaigns
+php artisan schedule:work                          # or a cron entry running `php artisan schedule:run` every minute
 ```
 
-## 5. Prove communication end to end
+The scheduler starts scheduled campaigns every minute and re-syncs template approval statuses hourly.
 
-Use this release checklist in a staging Meta app before enabling a company in production:
+## 3. How a company gets started
 
-1. Meta's callback verification succeeds.
-2. Create the account and confirm the UI reports a successful Meta connection and one or more synced phone numbers.
-3. Click **Test**; it must report a valid token.
-4. Send a permitted test message from a synced phone number and confirm the outgoing Graph API response is stored.
-5. Reply to the WhatsApp number. Confirm a `webhook_events` row is created, then confirm the queue changes it to `processed` and creates/updates the expected conversation and message records.
-6. Check Meta's webhook delivery logs and the application's failed-jobs/logging for errors. Rotate a compromised or expiring system-user token, update it in the account, then repeat steps 3–5.
+1. **Register** at `/register`, then fill in the company details at `/company-setup`. The user becomes the company admin.
+2. **Connect WhatsApp** (dashboard checklist or *WhatsApp Connection → Connect WhatsApp*):
+   - **New WhatsApp number** – Meta's popup lets them create/select a WhatsApp Business Account and verify a phone number. WatNexus exchanges the code for a token, subscribes the app to the account's webhooks, syncs the numbers and **registers the chosen number** on the Cloud API automatically.
+   - **Existing WhatsApp Business app (QR code)** – "coexistence" onboarding: they scan a QR code with the WhatsApp Business app and keep using the app on the same number.
+   - **Manual setup** – for developers with a WABA ID and a permanent system-user token.
+3. **Add more numbers** later: *WhatsApp Accounts → (account) → Phone numbers → Add phone number*. Meta sends an SMS/voice code; *Verify & activate* checks the code and registers the number with a two-step PIN (generated and stored encrypted if not supplied). *Make default* chooses the default sender.
+4. **Templates**: create under *Message Templates* and click **Submit to Meta**. Approval status updates automatically via webhook (and hourly sync). Create one template with category **Authentication** for OTPs.
+5. **Contacts**: import a CSV (`phone,name,email`) or add contacts, and group them in *Contact Lists*.
+6. **Bulk campaigns**: pick an approved template, fill the variables (use `{{contact.first_name}}`, `{{contact.name}}`, `{{contact.phone}}`, `{{contact.email}}` for personalisation), choose lists/contacts, then **Send now** or schedule. Per-recipient delivery/read/failed status is shown on the campaign.
+7. **Integrate**: create an **API key** under *Developers → API Keys*, optionally set a **webhook URL** to receive delivery updates and customer replies, and follow [the API documentation](api-documentation.md).
 
-## Operating rules
+## 4. End-to-end checklist before going live
 
-- Treat WABA ID, phone-number ID, system-user token, Meta App Secret, and webhook verify token as different values with different uses.
-- Subscribe each WABA/app pairing in Meta before relying on inbound messages or delivery statuses.
-- Keep the Graph version configurable; update it deliberately after staging verification, rather than hard-coding a version in requests.
-- Monitor token validity, webhook delivery failures, queued/failed jobs, and phone-number quality rating. A `connected` database status is not a substitute for a successful live **Test**.
+1. Meta webhook verification succeeds (Meta dashboard shows a green check).
+2. A test company completes Embedded Signup; its number shows **connected** and **Default sender**.
+3. An authentication template and a marketing/utility template are **approved**.
+4. `POST /api/v1/otp/generate` delivers a code to your phone and `/otp/verify` accepts it.
+5. A small campaign to 2–3 contacts shows *Sent → Delivered → Read*.
+6. Replying from your phone creates an inbound message and (if configured) a `message.received` webhook to your test URL.
+7. No failed jobs: `php artisan queue:failed`.
+
+## Operating notes
+
+- Free-form text (`/messages/send`) is only delivered within 24 hours of the customer's last message. Outside that window use templates.
+- New numbers start with Meta's messaging limit tier (e.g. 250 business-initiated conversations / 24h) and grow with quality; watch the *Quality* and *Messaging tier* columns.
+- Contacts with status *Blocked* are skipped by campaigns — use it for opt-outs.
+- Tokens from Embedded Signup do not expire; if a business removes your app's access, reconnect through the Connect page.

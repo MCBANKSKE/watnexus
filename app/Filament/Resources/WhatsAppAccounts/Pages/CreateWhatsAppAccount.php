@@ -3,9 +3,11 @@
 namespace App\Filament\Resources\WhatsAppAccounts\Pages;
 
 use App\Filament\Resources\WhatsAppAccounts\WhatsAppAccountResource;
+use App\Services\WhatsApp\Authentication\EmbeddedSignupService;
 use App\Services\WhatsApp\Authentication\SyncWhatsAppPhoneNumbersService;
 use App\Services\WhatsApp\Authentication\TestWhatsAppConnectionService;
 use App\Models\Company;
+use App\Models\WhatsAppAccount;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use RuntimeException;
@@ -32,7 +34,7 @@ class CreateWhatsAppAccount extends CreateRecord
         }
 
         $data['company_id'] = $company->id;
-        $data['connection_method'] = 'manual';
+        $data['connection_method'] = WhatsAppAccount::METHOD_MANUAL;
         $data['status'] = 'pending';
 
         return $data;
@@ -43,23 +45,37 @@ class CreateWhatsAppAccount extends CreateRecord
         $account = $this->record;
 
         try {
-            $ok = app(TestWhatsAppConnectionService::class)->handle($account);
+            if (! app(TestWhatsAppConnectionService::class)->handle($account)) {
+                Notification::make()
+                    ->title('Connection check failed')
+                    ->body('Meta rejected the request. The account remains pending; verify the WABA ID and system-user token.')
+                    ->warning()
+                    ->send();
 
-            if ($ok) {
-                $numbers = app(SyncWhatsAppPhoneNumbersService::class)->handle($account);
-                $account->update(['status' => 'connected']);
+                return;
             }
 
+            $account->update(['status' => 'connected']);
+
+            $warning = null;
+
+            try {
+                // Deliver status updates and inbound messages to this platform.
+                app(EmbeddedSignupService::class)->subscribeApp($account);
+            } catch (RuntimeException $e) {
+                $warning = ' Webhook subscription failed: '.$e->getMessage();
+            }
+
+            $numbers = app(SyncWhatsAppPhoneNumbersService::class)->handle($account);
+
             Notification::make()
-                ->setTitle($ok ? 'WhatsApp connected' : 'Connection check failed')
-                ->body($ok
-                    ? count($numbers).' phone number(s) synced from Meta.'
-                    : 'Meta rejected the request. The account remains pending; verify the WABA ID and system-user token.')
-                ->status($ok ? 'success' : 'warning')
+                ->title('WhatsApp connected')
+                ->body(count($numbers).' phone number(s) synced from Meta.'.$warning)
+                ->status($warning ? 'warning' : 'success')
                 ->send();
         } catch (RuntimeException $e) {
             Notification::make()
-                ->setTitle('Connection check could not run')
+                ->title('Connection check could not run')
                 ->body($e->getMessage())
                 ->warning()
                 ->send();

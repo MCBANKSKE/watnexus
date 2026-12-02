@@ -19,7 +19,9 @@ class ListWhatsAppAccounts extends ListRecords
                 ->icon('heroicon-o-plus-circle')
                 ->color('primary')
                 ->url(route('whatsapp.connect')),
-            CreateAction::make(),
+            CreateAction::make()
+                ->label('Manual setup')
+                ->color('gray'),
         ];
     }
 }

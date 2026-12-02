@@ -6,56 +6,22 @@ use App\Support\CompanyContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Scope;
-use Illuminate\Support\Facades\Auth;
 
+/**
+ * Restrict tenant models to the company the current request acts for
+ * (API key's company, or the signed-in user's active company).
+ *
+ * Platform super admins, queue workers and webhooks have no company
+ * context, so they are not filtered.
+ */
 class CompanyScope implements Scope
 {
-    /**
-     * Apply the scope to a given Eloquent query builder.
-     *
-     * Resolution order:
-     *  1. CompanyContext (set by API-key auth middleware).
-     *  2. Authenticated user's active company inside the admin panel.
-     */
     public function apply(Builder $builder, Model $model): void
     {
-        $contextCompany = app(CompanyContext::class)->get();
+        $companyId = app(CompanyContext::class)->id();
 
-        if ($contextCompany) {
-            $builder->where(
-                $model->getTable().'.company_id',
-                $contextCompany->getKey()
-            );
-
-            return;
-        }
-
-        if (! $this->isAdminPanel()) {
-            return;
-        }
-
-        $user = Auth::user();
-
-        if (! $user || $user->isSuperAdmin()) {
-            return;
-        }
-
-        $companyId = $user->companies()
-            ->wherePivot('is_active', true)
-            ->value('companies.id');
-
-        if ($companyId) {
+        if ($companyId !== null) {
             $builder->where($model->getTable().'.company_id', $companyId);
         }
-    }
-
-    /**
-     * Check if current request is for the admin panel.
-     */
-    protected function isAdminPanel(): bool
-    {
-        $currentPanel = filament()->getCurrentPanel()?->getId();
-
-        return $currentPanel === 'admin';
     }
 }

@@ -121,7 +121,7 @@ class TenantIsolationTest extends TestCase
             ])
             ->assertStatus(201);
 
-        $contact = Contact::query()->where('phone', '+254700000001')->first();
+        $contact = Contact::query()->where('phone', '254700000001')->first();
 
         $this->assertNotNull($contact);
         $this->assertEquals($companyA->id, $contact->company_id);

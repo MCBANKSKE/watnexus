@@ -5,72 +5,105 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\Api\V1\SendMessageMediaRequest;
 use App\Http\Requests\Api\V1\SendMessageRequest;
-use App\Jobs\SendWhatsAppMessageJob;
-use App\Models\Contact;
-use App\Models\Conversation;
+use App\Http\Requests\Api\V1\SendTemplateMessageRequest;
 use App\Models\Message;
-use App\Models\WhatsAppPhoneNumber;
-use App\Services\WhatsApp\Media\UploadMediaService;
+use App\Models\MessageTemplate;
+use App\Services\Messaging\OutboundMessageService;
+use App\Services\Messaging\TemplateComponentBuilder;
 use App\Support\ApiResponse;
 use Illuminate\Http\Request;
+use InvalidArgumentException;
+use RuntimeException;
 
 class MessageController extends ApiController
 {
+    public function __construct(
+        protected OutboundMessageService $outbound
+    ) {}
+
     /**
-     * Queue a text message for delivery via WhatsApp.
+     * Queue a free-form text message.
+     *
+     * WhatsApp only delivers free-form messages within 24 hours of the
+     * customer's last message; otherwise use /messages/send-template.
      */
     public function store(SendMessageRequest $request)
     {
         $data = $request->validated();
 
+        return $this->queue($request, $data, [
+            'type' => 'text',
+            'body' => $data['message'],
+            'metadata' => array_filter([
+                'preview_url' => (bool) ($data['preview_url'] ?? false),
+                'reference' => $data['reference'] ?? null,
+            ]),
+        ]);
+    }
+
+    /**
+     * Queue a media message sent from a public URL.
+     */
+    public function storeMedia(SendMessageMediaRequest $request)
+    {
+        $data = $request->validated();
+
+        return $this->queue($request, $data, [
+            'type' => $data['type'],
+            'body' => $data['caption'] ?? null,
+            'media_url' => $data['media_url'],
+            'media_type' => $data['type'],
+            'media_filename' => $data['filename'] ?? null,
+            'metadata' => array_filter(['reference' => $data['reference'] ?? null]),
+        ]);
+    }
+
+    /**
+     * Queue an approved template message (works outside the 24h window).
+     */
+    public function storeTemplate(SendTemplateMessageRequest $request, TemplateComponentBuilder $builder)
+    {
+        $data = $request->validated();
         $company = $this->company($request);
 
-        $phoneNumber = $company->whatsappPhoneNumbers()
-            ->where('status', 'connected')
+        $template = MessageTemplate::query()
+            ->where('name', $data['template'])
+            ->when($data['language'] ?? null, fn ($q, $lang) => $q->where('language', $lang))
+            ->where('status', 'approved')
             ->first();
 
-        if (! $phoneNumber) {
-            return ApiResponse::error(
-                'No connected WhatsApp phone number for this company.',
-                409
-            );
+        if (! $template) {
+            return ApiResponse::error("Approved template \"{$data['template']}\" not found.", 404);
         }
 
-        $contact = Contact::firstOrCreate(
-            ['company_id' => $company->id, 'phone' => $data['to']],
-            [
-                'name' => $data['name'] ?? null,
-                'wa_id' => $data['wa_id'] ?? null,
-                'status' => 'active',
-            ]
+        try {
+            $components = $data['components'] ?? $builder->build(
+                $template,
+                $data['variables'] ?? [],
+                $data['header_variables'] ?? [],
+                $data['header_media_url'] ?? null,
+                $data['button_params'] ?? [],
+            );
+        } catch (InvalidArgumentException $e) {
+            return ApiResponse::error($e->getMessage(), 422);
+        }
+
+        $variables = array_values($data['variables'] ?? []);
+        $body = preg_replace_callback(
+            '/\{\{\s*(\d+)\s*\}\}/',
+            fn ($m) => $variables[(int) $m[1] - 1] ?? $m[0],
+            $template->bodyText()
         );
 
-        $conversation = $this->resolveConversation(
-            $company->id,
-            $phoneNumber,
-            $contact
-        );
-
-        $message = Message::create([
-            'company_id' => $company->id,
-            'conversation_id' => $conversation->id,
-            'whatsapp_phone_number_id' => $phoneNumber->id,
-            'contact_id' => $contact->id,
-            'message_template_id' => null,
-            'sender_id' => $this->apiKey($request)->created_by,
-            'direction' => 'outbound',
-            'type' => 'text',
-            'status' => 'queued',
-            'body' => $data['message'],
-            'queued_at' => now(),
+        return $this->queue($request, $data, [
+            'type' => 'template',
+            'message_template_id' => $template->id,
+            'body' => $body,
+            'metadata' => array_filter([
+                'template_components' => $components,
+                'reference' => $data['reference'] ?? null,
+            ]),
         ]);
-
-        SendWhatsAppMessageJob::dispatch($message, $phoneNumber);
-
-        return ApiResponse::data([
-            'id' => $message->id,
-            'status' => $message->status,
-        ], 'Message queued for delivery.', 202);
     }
 
     /**
@@ -82,114 +115,59 @@ class MessageController extends ApiController
             return ApiResponse::error('Message not found.', 404);
         }
 
-        return ApiResponse::data(
-            $message->load(['contact', 'conversation', 'statuses'])
-        );
+        return ApiResponse::data($this->present($message->load(['contact', 'statuses'])));
     }
 
     /**
-     * Queue a media message (image, video, audio, document, sticker)
-     * for delivery via WhatsApp.
-     *
-     * The media is first uploaded to Meta to obtain a media ID,
-     * then the message is queued for the background worker.
+     * @param  array<string, mixed>  $data  Validated request data.
+     * @param  array<string, mixed>  $attributes  Message attributes.
      */
-    public function storeMedia(SendMessageMediaRequest $request, UploadMediaService $uploadMedia)
+    protected function queue(Request $request, array $data, array $attributes)
     {
-        $data = $request->validated();
         $company = $this->company($request);
 
-        $phoneNumber = $company->whatsappPhoneNumbers()
-            ->where('status', 'connected')
-            ->first();
-
-        if (! $phoneNumber) {
-            return ApiResponse::error(
-                'No connected WhatsApp phone number for this company.',
-                409
-            );
-        }
-
-        $contact = Contact::firstOrCreate(
-            ['company_id' => $company->id, 'phone' => $data['to']],
-            [
-                'name' => $data['name'] ?? null,
-                'wa_id' => $data['wa_id'] ?? null,
-                'status' => 'active',
-            ]
-        );
-
-        $conversation = $this->resolveConversation(
-            $company->id,
-            $phoneNumber,
-            $contact
-        );
-
-        // Upload the media file to Meta to get a media ID.
         try {
-            $uploadResponse = $uploadMedia->handle(
-                $phoneNumber,
-                $data['media_url'],
-                $data['type'],
-                null
-            );
-        } catch (\RuntimeException $e) {
-            return ApiResponse::error(
-                'Failed to upload media: '.$e->getMessage(),
-                422
-            );
+            $sender = $this->outbound->resolveSender($company, $data['phone_number_id'] ?? null);
+            $contact = $this->outbound->contactFor($company, $data['to'], $data['name'] ?? null);
+        } catch (RuntimeException $e) {
+            return ApiResponse::error($e->getMessage(), 422);
         }
 
-        $mediaId = $uploadResponse['id'] ?? null;
+        $message = $this->outbound->queue(
+            $company,
+            $sender,
+            $contact,
+            $attributes,
+            $this->apiKey($request)->created_by
+        );
 
-        if (! $mediaId) {
-            return ApiResponse::error(
-                'Media upload did not return an ID.',
-                502
-            );
-        }
-
-        $message = Message::create([
-            'company_id' => $company->id,
-            'conversation_id' => $conversation->id,
-            'whatsapp_phone_number_id' => $phoneNumber->id,
-            'contact_id' => $contact->id,
-            'message_template_id' => null,
-            'sender_id' => $this->apiKey($request)->created_by,
-            'direction' => 'outbound',
-            'type' => $data['type'],
-            'status' => 'queued',
-            'body' => $data['caption'] ?? null,
-            'media_url' => $data['media_url'],
-            'media_type' => $data['type'],
-            'metadata' => ['media_id' => $mediaId],
-            'queued_at' => now(),
-        ]);
-
-        SendWhatsAppMessageJob::dispatch($message, $phoneNumber);
-
-        return ApiResponse::data([
-            'id' => $message->id,
-            'status' => $message->status,
-            'media_id' => $mediaId,
-        ], 'Media message queued for delivery.', 202);
+        return ApiResponse::data($this->present($message->fresh()), 'Message queued for delivery.', 202);
     }
 
     /**
-     * Find (or create) the conversation for a contact + phone number.
+     * Public representation of a message.
+     *
+     * @return array<string, mixed>
      */
-    protected function resolveConversation(
-        int $companyId,
-        WhatsAppPhoneNumber $phoneNumber,
-        Contact $contact
-    ): Conversation {
-        return Conversation::firstOrCreate(
-            [
-                'company_id' => $companyId,
-                'whatsapp_phone_number_id' => $phoneNumber->id,
-                'contact_id' => $contact->id,
-            ],
-            ['status' => 'open']
-        );
+    protected function present(Message $message): array
+    {
+        return [
+            'id' => $message->id,
+            'whatsapp_message_id' => $message->whatsapp_message_id,
+            'to' => $message->contact?->phone,
+            'type' => $message->type,
+            'status' => $message->status,
+            'body' => $message->body,
+            'reference' => $message->metadata['reference'] ?? null,
+            'error' => $message->error_message ? ['code' => $message->error_code, 'message' => $message->error_message] : null,
+            'queued_at' => $message->queued_at?->toIso8601String(),
+            'sent_at' => $message->sent_at?->toIso8601String(),
+            'delivered_at' => $message->delivered_at?->toIso8601String(),
+            'read_at' => $message->read_at?->toIso8601String(),
+            'failed_at' => $message->failed_at?->toIso8601String(),
+            'history' => $message->relationLoaded('statuses')
+                ? $message->statuses->map(fn ($s) => ['status' => $s->status, 'at' => $s->occurred_at?->toIso8601String()])->values()
+                : null,
+        ];
     }
 }

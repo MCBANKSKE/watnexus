@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Webhook;
 
 use App\Http\Controllers\Controller;
-use App\Jobs\ProcessWebhookEventJob;
 use App\Services\WhatsApp\Webhooks\ProcessWhatsAppWebhookService;
 use App\Services\WhatsApp\Webhooks\VerifyWebhookSignatureService;
 use Illuminate\Http\Request;
@@ -45,12 +44,8 @@ class WhatsAppWebhookController extends Controller
             return response('Invalid signature.', 403);
         }
 
+        // Stores each change and queues it for processing.
         $events = $this->processWebhook->handle($request->json()->all());
-
-        // Offload event processing to the queue.
-        foreach ($events as $event) {
-            ProcessWebhookEventJob::dispatch($event);
-        }
 
         return response()->json([
             'success' => true,

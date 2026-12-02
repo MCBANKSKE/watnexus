@@ -2,35 +2,34 @@
 
 namespace App\Services\WhatsApp\Authentication;
 
-use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Str;
 
 class OAuthConnectService
 {
     /**
-     * Generate OAuth authorization URL for Meta/Facebook login.
+     * Build the Facebook Login for Business URL (redirect variant of
+     * Embedded Signup). When WHATSAPP_OAUTH_CONFIG_ID is set Meta shows
+     * the WhatsApp onboarding screens configured for that configuration.
      */
-    public function getAuthorizationUrl(string $state = null): string
+    public function getAuthorizationUrl(string $state): string
     {
-        $appId = config('services.whatsapp.app_id');
-        $redirectUri = route('whatsapp.oauth.callback');
-        $state = $state ?? $this->generateState();
-
-        $scopes = [
-            'whatsapp_business_management',
-            'whatsapp_business_messaging',
-            'whatsapp_business_messaging_phone_number',
-        ];
-
         $params = [
-            'client_id' => $appId,
-            'redirect_uri' => $redirectUri,
-            'scope' => implode(',', $scopes),
+            'client_id' => config('services.whatsapp.app_id'),
+            'redirect_uri' => route('whatsapp.oauth.callback'),
             'response_type' => 'code',
             'state' => $state,
         ];
 
-        return 'https://www.facebook.com/v23.0/dialog/oauth?' . http_build_query($params);
+        if ($configId = config('services.whatsapp.oauth_config_id')) {
+            $params['config_id'] = $configId;
+            $params['override_default_response_type'] = 'true';
+        } else {
+            $params['scope'] = 'whatsapp_business_management,whatsapp_business_messaging,business_management';
+        }
+
+        return 'https://www.facebook.com/'.config('services.whatsapp.graph_version', 'v23.0')
+            .'/dialog/oauth?'.http_build_query($params);
     }
 
     /**
@@ -65,23 +64,15 @@ class OAuthConnectService
         }
 
         if (
-            !is_array($payload)
-            || !isset($payload['company_id'], $payload['nonce'], $payload['expires_at'])
-            || !is_numeric($payload['company_id'])
-            || !is_numeric($payload['expires_at'])
+            ! is_array($payload)
+            || ! isset($payload['company_id'], $payload['nonce'], $payload['expires_at'])
+            || ! is_numeric($payload['company_id'])
+            || ! is_numeric($payload['expires_at'])
             || $payload['expires_at'] < now()->getTimestamp()
         ) {
             return null;
         }
 
         return ['company_id' => (int) $payload['company_id']];
-    }
-
-    /**
-     * Validate state parameter (legacy hash comparison, kept for compatibility).
-     */
-    public function validateState(string $state, string $storedState): bool
-    {
-        return hash_equals($storedState, $state);
     }
 }

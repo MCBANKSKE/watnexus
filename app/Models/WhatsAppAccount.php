@@ -46,6 +46,11 @@ class WhatsAppAccount extends Model
         return $this->belongsTo(Company::class);
     }
 
+    public const METHOD_MANUAL = 'manual';
+    public const METHOD_EMBEDDED_SIGNUP = 'embedded_signup';
+    public const METHOD_COEXISTENCE = 'coexistence';
+    public const METHOD_OAUTH = 'oauth';
+
     /**
      * Check if the WhatsApp account is connected.
      */

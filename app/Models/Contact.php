@@ -26,6 +26,14 @@ class Contact extends Model
         'metadata' => 'array',
     ];
 
+    /**
+     * Store phone numbers in WhatsApp's digits-only international format.
+     */
+    public function setPhoneAttribute(?string $value): void
+    {
+        $this->attributes['phone'] = \App\Support\Phone::normalize($value);
+    }
+
     public function company()
     {
         return $this->belongsTo(Company::class);

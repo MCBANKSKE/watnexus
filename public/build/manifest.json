@@ -1,6 +1,6 @@
 {
   "resources/css/app.css": {
-    "file": "assets/app-lztFWsjx.css",
+    "file": "assets/app-DMcPfiWA.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -8,10 +8,34 @@
       "app.css"
     ]
   },
+  "resources/css/site.css": {
+    "file": "assets/site-Dtt07njs.css",
+    "src": "resources/css/site.css",
+    "isEntry": true,
+    "name": "site",
+    "names": [
+      "site.css"
+    ]
+  },
   "resources/js/app.js": {
     "file": "assets/app-DUr89oQr.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true
+  },
+  "resources/js/site.js": {
+    "file": "assets/site-Cxd29WJf.js",
+    "name": "site",
+    "src": "resources/js/site.js",
+    "isEntry": true,
+    "dynamicImports": [
+      "resources/js/site/hero-scene.js"
+    ]
+  },
+  "resources/js/site/hero-scene.js": {
+    "file": "assets/hero-scene-CekEWQ_3.js",
+    "name": "hero-scene",
+    "src": "resources/js/site/hero-scene.js",
+    "isDynamicEntry": true
   }
 }

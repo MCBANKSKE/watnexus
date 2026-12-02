@@ -62,7 +62,7 @@ class ProcessWhatsAppWebhookService
             return null;
         }
 
-        return WhatsAppAccount::query()
+        return WhatsAppAccount::withoutGlobalScopes()
             ->where('business_account_id', $businessAccountId)
             ->first();
     }
@@ -76,7 +76,7 @@ class ProcessWhatsAppWebhookService
             return null;
         }
 
-        return WhatsAppPhoneNumber::query()
+        return WhatsAppPhoneNumber::withoutGlobalScopes()
             ->where('phone_number_id', $phoneNumberId)
             ->first();
     }

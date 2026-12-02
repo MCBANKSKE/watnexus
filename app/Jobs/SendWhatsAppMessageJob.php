@@ -4,6 +4,8 @@ namespace App\Jobs;
 
 use App\Models\Message;
 use App\Models\WhatsAppPhoneNumber;
+use App\Services\Messaging\MessageStatusService;
+use App\Services\Messaging\TemplateComponentBuilder;
 use App\Services\WhatsApp\Messaging\SendMediaMessageService;
 use App\Services\WhatsApp\Messaging\SendTemplateMessageService;
 use App\Services\WhatsApp\Messaging\SendTextMessageService;
@@ -12,13 +14,14 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use InvalidArgumentException;
 use Throwable;
 
 class SendWhatsAppMessageJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $tries = 3;
+    public int $tries = 4;
 
     public int $timeout = 30;
 
@@ -26,6 +29,13 @@ class SendWhatsAppMessageJob implements ShouldQueue
      * @var array<int, int> Backoff in seconds per retry.
      */
     public array $backoff = [15, 60, 300];
+
+    /**
+     * Meta error codes that are worth retrying (throttling / transient).
+     *
+     * @var list<int>
+     */
+    protected const RETRYABLE_META_CODES = [1, 2, 4, 17, 341, 80007, 130429, 131000, 131016, 131048, 131056, 133004];
 
     public function __construct(
         public Message $message,
@@ -38,42 +48,68 @@ class SendWhatsAppMessageJob implements ShouldQueue
     public function handle(
         SendTextMessageService $sendText,
         SendTemplateMessageService $sendTemplate,
-        SendMediaMessageService $sendMedia
+        SendMediaMessageService $sendMedia,
+        MessageStatusService $statuses,
+        TemplateComponentBuilder $builder,
     ): void {
-        if ($this->message->status === 'sent'
-            || $this->message->status === 'failed') {
+        $message = $this->message->fresh();
+
+        if (! $message || in_array($message->status, ['sent', 'delivered', 'read', 'failed'], true)) {
             return;
         }
 
+        $message->updateQuietly(['status' => 'sending']);
+
         try {
-            $result = $this->deliver($sendText, $sendTemplate);
+            $result = $this->deliver($message, $sendText, $sendTemplate, $sendMedia, $builder);
 
-            $this->message->updateQuietly([
-                'status' => 'sent',
-                'whatsapp_message_id' => $result['messages'][0]['id'] ?? null,
-                'sent_at' => now(),
-            ]);
+            $statuses->applyStatus(
+                $message,
+                'sent',
+                $result['messages'][0]['id'] ?? null,
+                null,
+                null,
+                ['source' => 'api_response']
+            );
         } catch (Throwable $e) {
-            $this->message->updateQuietly([
-                'error_code' => (string) $e->getCode(),
-                'error_message' => $e->getMessage(),
-            ]);
+            $finalAttempt = $this->attempts() >= $this->tries;
 
-            if ($this->attempts() >= $this->tries) {
-                $this->message->updateQuietly([
-                    'status' => 'failed',
-                    'failed_at' => now(),
-                ]);
-
-                $this->fail($e);
+            if (! $this->isRetryable($e) || $finalAttempt) {
+                $statuses->applyStatus(
+                    $message,
+                    'failed',
+                    null,
+                    (string) $e->getCode(),
+                    mb_substr($e->getMessage(), 0, 1000),
+                    ['source' => 'send_job', 'attempts' => $this->attempts()]
+                );
 
                 return;
             }
 
-            $backoff = $this->backoff[$this->attempts()] ?? 60;
+            $message->updateQuietly([
+                'status' => 'queued',
+                'error_code' => (string) $e->getCode(),
+                'error_message' => mb_substr($e->getMessage(), 0, 1000),
+            ]);
 
-            $this->release($backoff);
+            $this->release($this->backoff[$this->attempts() - 1] ?? 300);
         }
+    }
+
+    /**
+     * Network errors and Meta throttling are retried; validation errors
+     * (bad number, template mismatch, 24h window closed...) are not.
+     */
+    protected function isRetryable(Throwable $e): bool
+    {
+        if ($e instanceof InvalidArgumentException) {
+            return false;
+        }
+
+        $code = (int) $e->getCode();
+
+        return $code === 0 || in_array($code, self::RETRYABLE_META_CODES, true);
     }
 
     /**
@@ -82,50 +118,61 @@ class SendWhatsAppMessageJob implements ShouldQueue
      * @return array<string, mixed>
      */
     protected function deliver(
+        Message $message,
         SendTextMessageService $sendText,
         SendTemplateMessageService $sendTemplate,
-        SendMediaMessageService $sendMedia
+        SendMediaMessageService $sendMedia,
+        TemplateComponentBuilder $builder,
     ): array {
-        $to = $this->message->contact?->phone;
+        $to = $message->contact()->withoutGlobalScopes()->value('phone');
 
         if (! $to) {
-            throw new \RuntimeException(
-                'Cannot resolve a recipient phone number for the message.'
-            );
+            throw new InvalidArgumentException('Cannot resolve a recipient phone number for the message.');
         }
 
-        if ($this->message->type === 'template') {
+        if ($message->type === 'template') {
+            $template = $message->messageTemplate()->withoutGlobalScopes()->first();
+            $name = $template?->name ?? ($message->metadata['template_name'] ?? null);
+
+            if (! $name) {
+                throw new InvalidArgumentException('Template message has no template.');
+            }
+
+            $components = $message->metadata['template_components']
+                ?? ($template ? $builder->build($template) : []);
+
             return $sendTemplate->handle(
                 $this->phoneNumber,
                 $to,
-                $this->message->messageTemplate?->name ?? '',
-                $this->message->messageTemplate?->language ?? 'en',
-                $this->message->messageTemplate?->components ?? []
+                $name,
+                $template?->language ?? ($message->metadata['template_language'] ?? 'en'),
+                $components
             );
         }
 
-        if (in_array($this->message->type, ['image', 'video', 'audio', 'document', 'sticker'], true)) {
-            $mediaId = $this->message->metadata['media_id'] ?? null;
+        if (in_array($message->type, ['image', 'video', 'audio', 'document', 'sticker'], true)) {
+            $mediaId = $message->metadata['media_id'] ?? $message->media_url;
 
             if (! $mediaId) {
-                throw new \RuntimeException(
-                    'Media message is missing the uploaded media ID.'
-                );
+                throw new InvalidArgumentException('Media message is missing the uploaded media ID.');
             }
 
-            return $sendMedia->handle(
-                $this->phoneNumber,
-                $to,
-                $mediaId,
-                $this->message->type,
-                $this->message->body ? ['caption' => $this->message->body] : []
-            );
+            $options = [];
+            if ($message->body && in_array($message->type, ['image', 'video', 'document'], true)) {
+                $options['caption'] = $message->body;
+            }
+            if ($message->type === 'document' && $message->media_filename) {
+                $options['filename'] = $message->media_filename;
+            }
+
+            return $sendMedia->handle($this->phoneNumber, $to, $mediaId, $message->type, $options);
         }
 
         return $sendText->handle(
             $this->phoneNumber,
             $to,
-            (string) $this->message->body
+            (string) $message->body,
+            (bool) ($message->metadata['preview_url'] ?? false)
         );
     }
 }

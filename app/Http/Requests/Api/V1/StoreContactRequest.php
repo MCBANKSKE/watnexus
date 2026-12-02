@@ -29,6 +29,8 @@ class StoreContactRequest extends FormRequest
             'whatsapp_name' => ['nullable', 'string', 'max:255'],
             'country_code' => ['nullable', 'string', 'max:10'],
             'status' => ['nullable', 'string', 'in:active,blocked,archived'],
+            'contact_list_ids' => ['nullable', 'array'],
+            'contact_list_ids.*' => ['integer', \Illuminate\Validation\Rule::exists('contact_lists', 'id')->where('company_id', $this->attributes->get('company')?->id)],
         ];
     }
 }
