@@ -14,8 +14,9 @@ class ConversationsTable
             ->columns([
                 TextColumn::make('contact.name')
                     ->label('Contact')
-                    ->searchable()
-                    ->sortable(),
+                    ->getStateUsing(fn ($record) => $record->contact?->name ?: ($record->contact ? '+'.$record->contact->phone : null))
+                    ->description(fn ($record) => $record->contact?->name ? '+'.$record->contact->phone : null)
+                    ->searchable(['name', 'phone']),
                 TextColumn::make('whatsappPhoneNumber.phone_number')
                     ->label('Phone Number')
                     ->searchable()

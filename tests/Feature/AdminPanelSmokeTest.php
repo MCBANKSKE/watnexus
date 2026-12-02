@@ -48,6 +48,11 @@ class AdminPanelSmokeTest extends TestCase
         ]);
         $campaign->contactLists()->attach($list);
 
+        // Contacts created from replies / the API have no name.
+        $nameless = Contact::create(['company_id' => $company->id, 'phone' => '254722000002', 'status' => 'active']);
+        $conversation = \App\Models\Conversation::create(['company_id' => $company->id, 'whatsapp_phone_number_id' => WhatsAppPhoneNumber::query()->value('id'), 'contact_id' => $nameless->id, 'status' => 'open']);
+        $otherUser = User::factory()->create(['name' => 'Someone From Another Company']);
+
         Contact::create(['company_id' => $other->id, 'name' => 'Secret Other Customer', 'phone' => '254799999999', 'status' => 'active']);
 
         $this->actingAs($user);
@@ -68,9 +73,18 @@ class AdminPanelSmokeTest extends TestCase
             "/admin/campaigns/{$campaign->id}",
             "/admin/campaigns/{$campaign->id}/edit",
             '/admin/api-keys',
+            '/admin/conversations',
+            '/admin/conversations/create',
+            "/admin/conversations/{$conversation->id}",
+            "/admin/conversations/{$conversation->id}/edit",
+            '/admin/chat',
+            '/admin/account',
         ] as $url) {
             $this->get($url)->assertOk();
         }
+
+        $this->get('/admin/conversations')->assertSee('+254722000002');
+        $this->get('/admin/conversations/create')->assertDontSee('Someone From Another Company');
 
         $this->get('/admin/contacts')
             ->assertOk()
