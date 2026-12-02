@@ -2,10 +2,43 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class PublicSiteTest extends TestCase
 {
+    use RefreshDatabase;
+
+    /**
+     * Every public page uses the same site layout (header, footer, styles).
+     */
+    public function test_all_guest_pages_share_the_site_layout(): void
+    {
+        foreach (['/', '/contact', '/privacy-policy', '/terms-of-service', '/data-deletion', '/login', '/register', '/forgot-password', '/reset-password/token?email=a@b.test', '/docs/introduction'] as $url) {
+            $this->get($url)
+                ->assertOk()
+                ->assertSee('class="site-header"', false)
+                ->assertSee('class="site-footer"', false)
+                ->assertDontSee('Laravel');
+        }
+    }
+
+    public function test_onboarding_pages_share_the_site_layout(): void
+    {
+        $user = User::factory()->unverified()->create(['is_superadmin' => true]);
+
+        $this->actingAs($user)->get('/company-setup')
+            ->assertOk()
+            ->assertSee('class="site-header"', false)
+            ->assertSee('Company details');
+
+        $this->actingAs($user)->get('/email/verify')
+            ->assertOk()
+            ->assertSee('class="site-header"', false)
+            ->assertSee('Resend verification email');
+    }
+
     public function test_home_page_renders_with_3d_hero(): void
     {
         $this->get('/')
