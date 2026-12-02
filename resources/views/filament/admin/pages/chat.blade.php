@@ -8,14 +8,20 @@
     $mediaLabels = ['image' => '📷 Photo', 'video' => '🎬 Video', 'audio' => '🎵 Audio', 'document' => '📄 Document', 'sticker' => '🙂 Sticker', 'location' => '📍 Location', 'interactive' => '🔘 Button reply'];
 @endphp
 
-<div class="wn-chat {{ $conversation ? 'has-selection' : '' }}" wire:poll.10s.visible>
+<div class="wn-chat {{ $conversation ? 'has-selection' : '' }} {{ $showNewChat ? 'is-new' : '' }}" wire:poll.10s.visible>
 
     {{-- ============ Conversation list ============ --}}
     <aside class="wn-list" aria-label="Conversations">
         <div class="wn-list__head">
             <div class="wn-list__title">
-                <h2>Inbox</h2>
-                <span>{{ number_format($this->counts['all']) }} conversations</span>
+                <div>
+                    <h2>Inbox</h2>
+                    <span>{{ number_format($this->counts['all']) }} conversations</span>
+                </div>
+                <button type="button" class="wn-new" wire:click="openNewChat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                    New chat
+                </button>
             </div>
             <label class="wn-search">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -76,7 +82,34 @@
 
     {{-- ============ Chat panel ============ --}}
     <section class="wn-panel" aria-label="Conversation">
-        @if ($conversation)
+        @if ($showNewChat)
+            <header class="wn-panel__head">
+                <button type="button" class="wn-icon-btn wn-back" wire:click="cancelNewChat" aria-label="Back to conversations">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+                </button>
+                <div class="wn-panel__who"><strong>New chat</strong><span>Message any WhatsApp number</span></div>
+            </header>
+            <div class="wn-newchat">
+                <form class="wn-newchat__card" wire:submit="startNewChat">
+                    <h3>Start a conversation</h3>
+                    <p>WhatsApp lets businesses start a conversation only with an <strong>approved template</strong>. After you send it, the customer's reply opens a 24-hour window for normal chat.</p>
+                    <label class="wn-field">
+                        <span>WhatsApp number</span>
+                        <input type="tel" wire:model="newChatPhone" placeholder="+{{ $this->dialCode }} 712 345 678" autofocus autocomplete="off">
+                        <small>Include the country code. Local numbers like 0712… are treated as +{{ $this->dialCode }}.</small>
+                        @error('newChatPhone')<em>{{ $message }}</em>@enderror
+                    </label>
+                    <label class="wn-field">
+                        <span>Name <small>(optional)</small></span>
+                        <input type="text" wire:model="newChatName" placeholder="Customer name" autocomplete="off">
+                    </label>
+                    <div class="wn-newchat__actions">
+                        <button type="button" class="wn-btn-ghost" wire:click="cancelNewChat">Cancel</button>
+                        <button type="submit" class="wn-send wn-send--text" wire:loading.attr="disabled" wire:target="startNewChat">Continue →</button>
+                    </div>
+                </form>
+            </div>
+        @elseif ($conversation)
             @php $contact = $conversation->contact; @endphp
             <header class="wn-panel__head">
                 <button type="button" class="wn-icon-btn wn-back" wire:click="closeConversationPanel" aria-label="Back to conversations">
@@ -174,10 +207,25 @@
                         <span class="wn-dot"></span>
                         Reply window open — closes {{ $closesAt->diffForHumans() }}
                     </div>
+                @elseif (! $this->customerHasWritten)
+                    <div class="wn-window is-closed">
+                        <span class="wn-dot"></span>
+                        <span>{{ \App\Filament\Pages\Chat::displayName($contact) }} hasn't messaged you yet. WhatsApp requires an approved template to start — when they reply you can chat freely for 24 hours.</span>
+                    </div>
                 @else
                     <div class="wn-window is-closed">
                         <span class="wn-dot"></span>
-                        The 24-hour reply window is closed. Start the conversation again with an approved template.
+                        <span>More than 24 hours since their last message. Send a template to restart — when they reply you can chat freely again.</span>
+                    </div>
+                @endif
+
+                @if ($this->deliveryNotice === 'queued')
+                    <div class="wn-notice wn-notice--danger">
+                        Messages are waiting to be sent. The background worker that delivers messages isn't running — ask your administrator to start the queue worker (<code>php artisan queue:work</code> or the cron job).
+                    </div>
+                @elseif ($this->deliveryNotice === 'no_receipts')
+                    <div class="wn-notice">
+                        WhatsApp accepted your messages (✓) but hasn't reported delivery yet. Check that the number is correct and on WhatsApp. If your Meta app is still in Development mode, Meta doesn't send delivery updates — look at the customer's phone instead.
                     </div>
                 @endif
 
@@ -236,6 +284,7 @@
                 </div>
                 <h3>Select a conversation</h3>
                 <p>Replies from customers appear here in real time. You can answer freely within 24 hours of their last message, or start a conversation with an approved template.</p>
+                <button type="button" class="wn-send wn-send--text" style="margin: 18px auto 0;" wire:click="openNewChat">+ New chat</button>
             </div>
         @endif
     </section>
@@ -262,7 +311,25 @@
     /* List */
     .wn-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--wn-line); background: var(--wn-bg); }
     .wn-list__head { padding: 16px 16px 10px; display: grid; gap: 12px; border-bottom: 1px solid var(--wn-line); }
-    .wn-list__title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .wn-list__title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .wn-list__title > div { display: grid; }
+    .wn-new { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 10px; border: 0; background: var(--wn-brand); color: #fff; font-weight: 700; font-size: .8rem; cursor: pointer; }
+    .wn-new svg { width: 15px; height: 15px; }
+    .wn-newchat { flex: 1; overflow-y: auto; display: grid; place-items: center; padding: 24px 16px; }
+    .wn-newchat__card { width: 100%; max-width: 440px; background: var(--wn-bg); border: 1px solid var(--wn-line); border-radius: 16px; padding: 24px; display: grid; gap: 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .06); }
+    .wn-newchat__card h3 { margin: 0; font-size: 1.15rem; font-weight: 700; }
+    .wn-newchat__card p { margin: 0; color: var(--wn-muted); line-height: 1.5; font-size: .86rem; }
+    .wn-newchat__actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .wn-field { display: grid; gap: 5px; }
+    .wn-field > span { font-weight: 600; font-size: .84rem; }
+    .wn-field input { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--wn-line); background: var(--wn-soft); color: var(--wn-text); font: inherit; }
+    .wn-field input:focus { outline: none; border-color: var(--wn-brand); background: var(--wn-bg); box-shadow: 0 0 0 3px var(--wn-brand-soft); }
+    .wn-field small { color: var(--wn-muted); font-size: .74rem; }
+    .wn-field em { color: var(--wn-danger); font-style: normal; font-size: .8rem; }
+    .wn-btn-ghost { padding: 0 14px; height: 42px; border-radius: 10px; border: 1px solid var(--wn-line); background: var(--wn-bg); color: var(--wn-text); font-weight: 600; cursor: pointer; }
+    .wn-notice { font-size: .78rem; line-height: 1.45; padding: 8px 10px; border-radius: 10px; background: var(--wn-soft); color: var(--wn-muted); }
+    .wn-notice code { font-size: .74rem; }
+    .wn-notice--danger { background: rgba(220, 38, 38, .08); color: var(--wn-danger); }
     .wn-list__title h2 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; margin: 0; }
     .wn-list__title span { color: var(--wn-muted); font-size: .78rem; }
     .wn-search { position: relative; display: block; }
@@ -372,8 +439,8 @@
     /* Phone / tablet: one pane at a time */
     @media (max-width: 900px) {
         .wn-chat { grid-template-columns: 1fr; height: calc(100dvh - 7.5rem); border-radius: 14px; }
-        .wn-chat.has-selection .wn-list { display: none; }
-        .wn-chat:not(.has-selection) .wn-panel { display: none; }
+        .wn-chat.has-selection .wn-list, .wn-chat.is-new .wn-list { display: none; }
+        .wn-chat:not(.has-selection):not(.is-new) .wn-panel { display: none; }
         .wn-back { display: grid; }
         .wn-bubble { max-width: 85%; }
         .wn-template__row { flex-direction: column; }

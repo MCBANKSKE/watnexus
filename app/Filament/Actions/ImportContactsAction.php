@@ -39,6 +39,7 @@ class ImportContactsAction
                 TextInput::make('default_country_code')
                     ->label('Default country code')
                     ->prefix('+')
+                    ->default(fn () => auth()->user()?->activeCompany()?->dialCode())
                     ->placeholder('254')
                     ->helperText('Used for local numbers that start with 0.')
                     ->regex('/^\d{1,4}$/'),

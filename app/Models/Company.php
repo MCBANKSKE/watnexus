@@ -66,6 +66,17 @@ class Company extends Model
     }
 
     /**
+     * International dialling code used for local phone numbers
+     * (from the company's country, e.g. "254" for Kenya).
+     */
+    public function dialCode(): string
+    {
+        $code = preg_replace('/\D+/', '', (string) $this->country?->phonecode);
+
+        return $code !== '' ? $code : (string) config('app.default_country_code', '254');
+    }
+
+    /**
      * Check whether the company is active.
      */
     public function isActive(): bool

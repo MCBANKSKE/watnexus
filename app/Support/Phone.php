@@ -31,8 +31,16 @@ class Phone
 
         $cc = preg_replace('/\D+/', '', (string) $defaultCountryCode);
 
-        if ($cc !== '' && str_starts_with($digits, '0')) {
-            return $cc.ltrim($digits, '0');
+        if ($cc !== '') {
+            // Local format with trunk prefix: 0712345678 -> 254712345678
+            if (str_starts_with($digits, '0')) {
+                return $cc.ltrim($digits, '0');
+            }
+
+            // Short local number without the 0: 712345678 -> 254712345678
+            if (strlen($digits) <= 9 && ! str_starts_with($digits, $cc)) {
+                return $cc.$digits;
+            }
         }
 
         return $digits;
