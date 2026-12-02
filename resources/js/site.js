@@ -131,3 +131,37 @@ if (tocLinks.length && 'IntersectionObserver' in window) {
     }, { rootMargin: '0px 0px -70% 0px' });
     map.forEach((_, id) => { const el = document.getElementById(id); if (el) headingObserver.observe(el); });
 }
+
+// ---------- Password show / hide ----------
+document.querySelectorAll('.pw-toggle').forEach((button) => {
+    button.addEventListener('click', () => {
+        const input = button.parentElement.querySelector('input');
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        button.setAttribute('aria-pressed', String(show));
+        button.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+});
+
+// ---------- Logo upload preview ----------
+document.querySelectorAll('[data-dropzone]').forEach((zone) => {
+    const input = zone.querySelector('input[type=file]');
+    const preview = zone.querySelector('.dropzone__preview');
+    const title = zone.querySelector('b');
+    const original = preview.innerHTML;
+
+    input.addEventListener('change', () => {
+        const file = input.files && input.files[0];
+        if (!file) {
+            preview.innerHTML = original;
+            return;
+        }
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = URL.createObjectURL(file);
+        preview.replaceChildren(img);
+        title.textContent = file.name;
+    });
+    ['dragenter', 'dragover'].forEach((e) => zone.addEventListener(e, () => zone.classList.add('is-dragging')));
+    ['dragleave', 'drop'].forEach((e) => zone.addEventListener(e, () => zone.classList.remove('is-dragging')));
+});

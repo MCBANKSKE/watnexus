@@ -54,6 +54,9 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    // Shown on the public contact page.
+    'support_email' => env('SUPPORT_EMAIL'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

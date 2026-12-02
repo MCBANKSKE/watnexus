@@ -20,11 +20,11 @@ Fill in your business details:
 | Website, registration & tax number | Optional. |
 | Logo | Optional, up to 2 MB. |
 
-Click **Finish Setup**. You become the **company admin**.
+Click **Finish setup**. You become the **company admin**.
 
 ## 3. Verify your email
 
-We send a verification link to the address you registered with. Open it to unlock the dashboard. Didn't get it? Check spam, or click **Resend Verification Email** on the notice page.
+We send a verification link to the address you registered with. Open it to unlock the dashboard. Didn't get it? Check spam, or click **Resend verification email** on the notice page.
 
 ## 4. Your dashboard
 

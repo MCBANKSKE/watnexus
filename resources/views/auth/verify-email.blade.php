@@ -1,36 +1,32 @@
-@extends('layouts.auth')
+@extends('layouts.site')
 
-@section('title', 'Verify Your Email Address')
+@section('title', 'Verify your email — WatNexus')
 
 @section('content')
-<div class="text-center">
-    <h1 class="text-2xl font-bold text-gray-900 mb-2">Verify Your Email Address</h1>
-    
-    <div class="mb-6 text-sm text-gray-600">
-        <p>Thanks for signing up! Before getting started, please verify your email address by clicking on the link we just emailed to you.</p>
-        <p class="mt-2">If you didn't receive the email, click the button below to request another one.</p>
-    </div>
-  
-    @if (session('status') == 'verification-link-sent')
-        <div class="mb-6 p-4 bg-green-50 text-green-700 rounded-md">
-            {{ __('A new verification link has been sent to your email address.') }}
+<section class="auth-shell">
+    <div class="wrap">
+        <div class="auth-card panel">
+            <div class="auth-card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></div>
+            <h1>Check your inbox</h1>
+            <p class="lead">We sent a verification link to <strong>{{ auth()->user()?->email }}</strong>. Click it to open your dashboard.</p>
+
+            @if (session('status') === 'verification-link-sent')
+                <div class="alert alert--success">A new verification link has been sent to your email address.</div>
+            @endif
+
+            <div class="auth-card__actions">
+                <form method="POST" action="{{ route('verification.send') }}">
+                    @csrf
+                    <button type="submit" class="btn btn--primary btn--lg btn--block">Resend verification email</button>
+                </form>
+                <form method="POST" action="{{ route('logout') }}">
+                    @csrf
+                    <button type="submit" class="btn btn--ghost btn--block">Log out</button>
+                </form>
+            </div>
+
+            <p class="auth-card__footer">Can't find it? Check your spam folder or <a class="text-link" href="{{ route('docs.show', 'getting-started') }}">read the setup guide</a>.</p>
         </div>
-    @endif
-
-    <div class="flex flex-col space-y-4 sm:flex-row sm:space-y-0 sm:space-x-4 justify-center">
-        <form method="POST" action="{{ route('verification.send') }}" class="text-center">
-            @csrf
-            <button type="submit" class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
-                {{ __('Resend Verification Email') }}
-            </button>
-        </form>
-
-        <form method="POST" action="{{ route('logout') }}" class="text-center">
-            @csrf
-            <button type="submit" class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
-                {{ __('Log Out') }}
-            </button>
-        </form>
     </div>
-</div>
+</section>
 @endsection
