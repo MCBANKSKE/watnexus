@@ -52,6 +52,11 @@
     </header>
 
     <main id="main">
+        @if (session('status') && ! request()->routeIs('login', 'password.*', 'verification.*'))
+            <div class="wrap" style="padding-top: 20px;">
+                <div class="alert alert--success" role="status">{{ session('status') }}</div>
+            </div>
+        @endif
         @yield('content')
     </main>
 

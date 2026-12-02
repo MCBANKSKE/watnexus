@@ -16,14 +16,14 @@ App Review is submitted by the app owner at **developers.facebook.com → your a
 | ☐ | Privacy Policy URL `https://watnexus.markclinton.space/privacy-policy` | App settings → Basic |
 | ☐ | Terms of Service URL `https://watnexus.markclinton.space/terms-of-service` | App settings → Basic |
 | ☐ | User data deletion → *Data deletion instructions URL* `https://watnexus.markclinton.space/data-deletion` | App settings → Basic |
-| ☐ | **The data-deletion page describes a process that really exists** (see note below) | — |
+| ☐ | Data-deletion page reachable (it describes the built-in **Account settings → Delete account** flow) | — |
 | ☐ | Embedded Signup configuration created; `.env` has `WHATSAPP_APP_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_OAUTH_CONFIG_ID`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | — |
 | ☐ | Webhook verified, fields **messages** and **message_template_status_update** subscribed | WhatsApp → Configuration |
 | ☐ | Queue worker and scheduler running on the server | `php artisan queue:work`, `php artisan schedule:work` |
 | ☐ | A test WhatsApp number connected and able to send (a number **not** on the WhatsApp app) | WatNexus → WhatsApp Accounts |
 | ☐ | A reviewer login for WatNexus created (section 5) | — |
 
-> **Data deletion note:** the page currently tells users to use *Account Settings → Profile → Delete Account*, which does not exist yet. Either build that feature before submitting or change section 1 of the page to the email process. Reviewers do open this URL.
+> Tip: show **Account settings → Delete account** at the end of your recording if the reviewer asks how users delete their data.
 
 ---
 

@@ -46,3 +46,8 @@ Artisan::command('whatsapp:sync-templates', function () {
 
 Schedule::command('campaigns:dispatch-scheduled')->everyMinute()->withoutOverlapping();
 Schedule::command('whatsapp:sync-templates')->hourly();
+
+// Heartbeat so `php artisan watnexus:check` can tell whether the scheduler runs.
+Schedule::call(fn () => \Illuminate\Support\Facades\Cache::forever('watnexus:scheduler-heartbeat', now()->toIso8601String()))
+    ->everyMinute()
+    ->name('scheduler-heartbeat');

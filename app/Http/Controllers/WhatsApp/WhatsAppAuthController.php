@@ -30,7 +30,7 @@ class WhatsAppAuthController extends Controller
             'manualUrl' => WhatsAppAccountResource::getUrl('create', panel: 'admin'),
             'appId' => config('services.whatsapp.app_id'),
             'configId' => config('services.whatsapp.oauth_config_id'),
-            'graphVersion' => config('services.whatsapp.graph_version', 'v23.0'),
+            'graphVersion' => config('services.whatsapp.graph_version', 'v27.0'),
             'embeddedSignupReady' => filled(config('services.whatsapp.app_id'))
                 && filled(config('services.whatsapp.app_secret'))
                 && filled(config('services.whatsapp.oauth_config_id')),

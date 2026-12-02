@@ -19,7 +19,7 @@ trait InteractsWithWhatsAppApi
     protected function apiBaseUrl(): string
     {
         return rtrim(config('services.whatsapp.api_url', 'https://graph.facebook.com'), '/')
-            .'/'.config('services.whatsapp.graph_version', 'v23.0');
+            .'/'.config('services.whatsapp.graph_version', 'v27.0');
     }
 
     /**
