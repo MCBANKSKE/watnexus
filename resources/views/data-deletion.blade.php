@@ -14,24 +14,25 @@
 
     <div class="wrap page-body">
         <article class="panel legal prose">
-<h2>1. Delete Your Data Through the App</h2>
-            <p>You can delete your account and all associated data directly from within the WatNexus platform:</p>
+<h2>1. Delete Your Account in WatNexus</h2>
+            <p>You can permanently delete your account and data yourself at any time:</p>
             <ol>
-                <li>Sign in to your WatNexus account.</li>
-                <li>Go to <strong>Account Settings</strong> → <strong>Profile</strong>.</li>
-                <li>Select <strong>Delete Account</strong>.</li>
-                <li>Confirm the deletion when prompted.</li>
+                <li>Log in at <a href="{{ route('login') }}">{{ route('login') }}</a>.</li>
+                <li>Click your name at the bottom of the dashboard sidebar and choose <strong>Account settings</strong>.</li>
+                <li>Click <strong>Delete account</strong>.</li>
+                <li>Enter your password, type <strong>DELETE</strong> and confirm.</li>
             </ol>
-            <p>This permanently removes your account, company data, contacts, messages, campaigns, templates, and API keys from our systems.</p>
+            <p>If you are the only member of your company, this immediately and permanently deletes your account, your company and all of its data: WhatsApp connections and access tokens, phone numbers, contacts and contact lists, templates, campaigns, conversations and messages, API keys, webhook settings, delivery records and logs. We also stop receiving webhooks for your WhatsApp Business Account. If colleagues still use the company, only your own login is deleted.</p>
+            <p>Your WhatsApp Business Account and phone numbers themselves belong to you at Meta and are not deleted; manage them in <a href="https://business.facebook.com" target="_blank" rel="noopener">Meta Business Suite</a>.</p>
 
-            <h2>2. Delete Data Shared via Facebook / Meta Login</h2>
-            <p>If you signed up or logged in using Facebook Login, you can also remove WatNexus from your connected apps:</p>
+            <h2>2. Remove WatNexus from Facebook</h2>
+            <p>WatNexus uses Facebook only to connect your WhatsApp Business Account (Meta Embedded Signup). To revoke that access:</p>
             <ol>
-                <li>Open <a href="https://www.facebook.com/settings?tab=applications" target="_blank" rel="noopener">Facebook Settings &gt; Apps and Websites</a>.</li>
+                <li>Open <a href="https://www.facebook.com/settings?tab=business_tools" target="_blank" rel="noopener">Facebook Settings &gt; Business Integrations</a>.</li>
                 <li>Find <strong>WatNexus</strong> in the list.</li>
-                <li>Click <strong>Remove</strong>. This revokes our access and signals us to delete your data.</li>
+                <li>Click <strong>Remove</strong>.</li>
             </ol>
-            <p>Once removed, we delete the information we received from Facebook (such as your name and email address) within 30 days.</p>
+            <p>This stops WatNexus from accessing your WhatsApp Business Account. To also delete the data already stored in WatNexus, use section 1 or send a request as described in section 3.</p>
 
             <h2>3. Request Deletion by Email</h2>
             <p>If you cannot access your account, you can request deletion by contacting us directly:</p>

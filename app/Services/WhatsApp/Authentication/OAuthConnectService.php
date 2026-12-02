@@ -28,7 +28,7 @@ class OAuthConnectService
             $params['scope'] = 'whatsapp_business_management,whatsapp_business_messaging,business_management';
         }
 
-        return 'https://www.facebook.com/'.config('services.whatsapp.graph_version', 'v23.0')
+        return 'https://www.facebook.com/'.config('services.whatsapp.graph_version', 'v27.0')
             .'/dialog/oauth?'.http_build_query($params);
     }
 

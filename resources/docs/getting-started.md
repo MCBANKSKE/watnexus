@@ -49,3 +49,9 @@ After verification you land on the **Dashboard** with a *Getting started* checkl
 Use **Log in** with your email and password. If you ever close the browser during company setup, logging in brings you back to the setup page.
 
 Next: [Connect WhatsApp →](/docs/connect-whatsapp)
+
+## Account settings & deleting your account
+
+Click your name at the bottom of the sidebar → **Account settings** to edit your name or change your password.
+
+**Delete account** (on the same page) permanently removes your login. If you are the only member of your company it also deletes the company and all of its data — WhatsApp connections, contacts, templates, campaigns, messages and API keys. You must enter your password and type `DELETE` to confirm. Your WhatsApp Business Account and numbers at Meta are not deleted. See [Data deletion](/data-deletion).

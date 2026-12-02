@@ -16,7 +16,7 @@ WatNexus is a multi-company platform. **You** (the platform owner) configure one
 ```dotenv
 APP_URL=https://app.example.com
 WHATSAPP_API_URL=https://graph.facebook.com
-WHATSAPP_GRAPH_VERSION=v23.0
+WHATSAPP_GRAPH_VERSION=v27.0
 WHATSAPP_APP_ID=your_meta_app_id
 WHATSAPP_APP_SECRET=your_meta_app_secret            # never exposed to browsers
 WHATSAPP_OAUTH_CONFIG_ID=your_embedded_signup_configuration_id
@@ -47,6 +47,9 @@ The scheduler starts scheduled campaigns every minute and re-syncs template appr
 7. **Integrate**: create an **API key** under *Developers → API Keys*, optionally set a **webhook URL** to receive delivery updates and customer replies, and follow [the API documentation](api-documentation.md).
 
 ## 4. End-to-end checklist before going live
+
+First run `php artisan watnexus:check --mail=you@example.com` on the server and fix every ✘ item.
+
 
 1. Meta webhook verification succeeds (Meta dashboard shows a green check).
 2. A test company completes Embedded Signup; its number shows **connected** and **Default sender**.

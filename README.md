@@ -17,7 +17,7 @@ WatNexus is a multi-company platform on Meta's official **WhatsApp Business Plat
 
 | Area | What it does |
 |---|---|
-| **Onboarding** | Register → company setup → email verification → dashboard with a *Getting started* checklist. Every company's data is isolated. |
+| **Onboarding** | Register → company setup → email verification → dashboard with a *Getting started* checklist. Every company's data is isolated. Users can delete their account and company data from *Account settings*. |
 | **Connect WhatsApp** | Meta **Embedded Signup** (new number) and **coexistence** onboarding (existing WhatsApp Business app via QR), plus manual WABA ID + token. Webhook subscription, number sync and Cloud API registration are automatic. |
 | **Phone numbers** | Add numbers to a WABA, verify by SMS/voice, register with a two-step PIN (stored encrypted), choose the default sender, see quality rating and messaging tier. |
 | **Templates** | Create templates, submit them to Meta, sync existing ones; approval status updates by webhook and hourly sync. |
@@ -61,7 +61,7 @@ QUEUE_CONNECTION=database      # redis recommended in production
 MAIL_MAILER=smtp               # email verification & password resets
 
 WHATSAPP_API_URL=https://graph.facebook.com
-WHATSAPP_GRAPH_VERSION=v23.0
+WHATSAPP_GRAPH_VERSION=v27.0
 WHATSAPP_APP_ID=               # Meta app ID
 WHATSAPP_APP_SECRET=           # Meta app secret (server only)
 WHATSAPP_OAUTH_CONFIG_ID=      # Embedded Signup configuration ID
@@ -83,6 +83,12 @@ php artisan schedule:work                          # or cron: * * * * * php arti
 |---|---|---|
 | `campaigns:dispatch-scheduled` | every minute | start campaigns whose time has come |
 | `whatsapp:sync-templates` | hourly | refresh template approval statuses |
+
+Check the whole setup at any time (config, database, email, queue worker, scheduler, Meta credentials and webhook):
+
+```bash
+php artisan watnexus:check                       # add --mail=you@example.com to send a test email, --offline to skip network checks
+```
 
 Deploy checklist: `composer install --no-dev -o`, `npm ci && npm run build`, `php artisan migrate --force`, `php artisan config:cache route:cache view:cache`, HTTPS (Meta requires it), queue worker and scheduler running. A go-live checklist is in the setup guide.
 

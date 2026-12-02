@@ -112,8 +112,15 @@ class AdminPanelProvider extends PanelProvider
             ->pages([
                 Pages\Dashboard::class,
                 \App\Filament\Pages\Chat::class,
+                \App\Filament\Pages\AccountSettings::class,
             ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
+            ->userMenuItems([
+                'account' => \Filament\Actions\Action::make('account')
+                    ->label('Account settings')
+                    ->icon('heroicon-o-user-circle')
+                    ->url(fn () => \App\Filament\Pages\AccountSettings::getUrl()),
+            ])
             ->navigationItems([
                 \Filament\Navigation\NavigationItem::make('Connect WhatsApp')
                     ->url(fn () => route('whatsapp.connect'))
