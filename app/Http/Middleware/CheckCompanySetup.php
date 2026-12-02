@@ -31,6 +31,11 @@ class CheckCompanySetup
             if (! $hasActiveCompany && ! $allowedOnSetup) {
                 return redirect()->route('company.setup.index');
             }
+
+            // Suspended companies cannot use the dashboard.
+            if ($hasActiveCompany && $user->activeCompany()?->isSuspended()) {
+                return redirect()->route('account.suspended');
+            }
         }
 
         return $next($request);

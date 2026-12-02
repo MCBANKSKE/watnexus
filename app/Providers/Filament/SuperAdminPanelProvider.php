@@ -105,6 +105,22 @@ class SuperAdminPanelProvider extends PanelProvider
                     950 => 'oklch(0.31 0.06 50)',
                 ],
             ])
+            ->navigationGroups([
+                'Customers',
+                'WhatsApp',
+                'Messaging',
+                'Developers',
+                'System',
+            ])
+            ->globalSearchKeyBindings(['command+k', 'ctrl+k'])
+            ->databaseNotifications(false)
+            ->navigationItems([
+                \Filament\Navigation\NavigationItem::make('Public website')
+                    ->url('/', shouldOpenInNewTab: true)
+                    ->icon('heroicon-o-globe-alt')
+                    ->group('System')
+                    ->sort(99),
+            ])
             ->discoverResources(in: app_path('Filament/SuperAdmin/Resources'), for: 'App\Filament\SuperAdmin\Resources')
             ->discoverPages(in: app_path('Filament/SuperAdmin/Pages'), for: 'App\Filament\SuperAdmin\Pages')
             ->pages([

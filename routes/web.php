@@ -89,6 +89,17 @@ Route::post('logout', [LoginController::class, 'logout'])->name('logout');
 
 // Company Setup Routes (authenticated)
 Route::middleware(['auth'])->group(function () {
+    Route::get('/account-suspended', function () {
+        $company = auth()->user()->activeCompany();
+
+        return $company && ! $company->isSuspended()
+            ? redirect('/admin')
+            : view('account-suspended', ['company' => $company]);
+    })->name('account.suspended');
+
+    Route::get('/impersonate/stop', [\App\Http\Controllers\ImpersonationController::class, 'stop'])
+        ->name('impersonate.stop');
+
     Route::get('/company-setup', [CompanySetupController::class, 'showCompanySetupForm'])
         ->name('company.setup.index');
     Route::post('/company-setup', [CompanySetupController::class, 'storeCompanySetup'])
