@@ -79,6 +79,7 @@ class AdminPanelSmokeTest extends TestCase
             "/admin/conversations/{$conversation->id}/edit",
             '/admin/chat',
             '/admin/account',
+            '/admin/business-profile',
         ] as $url) {
             $this->get($url)->assertOk();
         }

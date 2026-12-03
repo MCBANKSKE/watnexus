@@ -38,6 +38,25 @@ The **messaging tier** is how many *new* customers you can start conversations w
 
 **Tips to stay green:** only message people who opted in, personalise messages, avoid sending the same promotion too often, and mark opt-outs as *Blocked* in [Contacts](/docs/contacts).
 
+## Business profile (photo, about, website)
+
+Open **WhatsApp Connection → Business Profile** to change what customers see when they tap your business name in WhatsApp:
+
+| Field | Notes |
+|---|---|
+| Profile photo | Square JPG or PNG, 640 × 640 recommended, up to 5 MB. |
+| About | The short line under your name (max 139 characters). |
+| Category | Your business type, such as *Shopping and retail* or *Restaurant*. |
+| Description | What you do, opening hours, delivery areas (max 512 characters). |
+| Address, email | Shown as tappable contact details. |
+| Websites | Up to two links. |
+
+The preview on the right shows the result as you type. Click **Save to WhatsApp** and the changes reach customers within a few minutes. If you have several numbers, pick one at the top; each number has its own profile.
+
+The **display name** is reviewed by Meta, so you change it in WhatsApp Manager, not here.
+
+> **Customer photos:** WhatsApp does not share your customers' profile pictures with businesses, so the inbox shows their initials instead.
+
 ## Deregister a number
 
 **Deregister** stops the number from sending and receiving through WatNexus (it stays in your WhatsApp Business Account). Use **Verify & activate** later to bring it back.
