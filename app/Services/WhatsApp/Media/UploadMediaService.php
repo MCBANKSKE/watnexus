@@ -18,9 +18,10 @@ class UploadMediaService
     use InteractsWithWhatsAppApi;
 
     /**
-     * Max file size accepted by Meta (~5MB).
+     * Largest file we upload (WhatsApp: images 5 MB, video/audio 16 MB;
+     * per-type limits are checked by MessageMediaService).
      */
-    protected int $maxFileSize = 5 * 1024 * 1024;
+    protected int $maxFileSize = 16 * 1024 * 1024;
 
     /**
      * Upload a local file or URL as media.
@@ -39,7 +40,7 @@ class UploadMediaService
 
         if (strlen($content) > $this->maxFileSize) {
             throw new RuntimeException(
-                'Media exceeds the WhatsApp 5MB upload limit.'
+                'Media exceeds the 16 MB upload limit.'
             );
         }
 
@@ -57,11 +58,7 @@ class UploadMediaService
                 ]
             );
 
-        if (! $response->successful()) {
-            throw new RuntimeException(
-                'Failed to upload WhatsApp media: '.$response->body()
-            );
-        }
+        $this->ensureSuccessful($response, 'WhatsApp rejected the file');
 
         return $response->json();
     }

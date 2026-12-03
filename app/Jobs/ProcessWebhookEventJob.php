@@ -182,6 +182,8 @@ class ProcessWebhookEventJob implements ShouldQueue
                 'type' => $this->inboundType($inbound),
                 'status' => 'delivered',
                 'body' => $this->inboundBody($inbound),
+                'media_type' => $inbound[$this->inboundType($inbound)]['mime_type'] ?? null,
+                'media_filename' => $inbound['document']['filename'] ?? null,
                 'delivered_at' => now(),
                 'metadata' => $inbound,
             ]
@@ -194,7 +196,7 @@ class ProcessWebhookEventJob implements ShouldQueue
         ForwardEventToCompanyWebhookJob::dispatchFor($message, 'message.received');
 
         $conversation->updateQuietly([
-            'last_message' => $message->body,
+            'last_message' => Conversation::previewFor($message),
             'last_message_at' => now(),
             'last_message_direction' => 'inbound',
             'unread_count' => $conversation->unread_count + 1,
@@ -271,6 +273,7 @@ class ProcessWebhookEventJob implements ShouldQueue
     {
         return match (strtolower((string) ($inbound['type'] ?? 'text'))) {
             'text' => $inbound['text']['body'] ?? null,
+            'image', 'video', 'document' => $inbound[$inbound['type']]['caption'] ?? null,
             'button' => $inbound['button']['text'] ?? null,
             'interactive' => $inbound['interactive']['button_reply']['title']
                 ?? $inbound['interactive']['list_reply']['title']

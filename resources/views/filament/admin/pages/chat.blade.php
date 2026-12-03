@@ -5,6 +5,7 @@
     $filters = ['open' => 'Open', 'unread' => 'Unread', 'pending' => 'Pending', 'closed' => 'Closed', 'all' => 'All'];
     $statusLabel = ['open' => 'Open', 'pending' => 'Pending', 'closed' => 'Closed'];
     $firstNameToken = '{'.'{contact.first_name}'.'}';
+    $mediaService = app(\App\Services\Messaging\MessageMediaService::class);
     $mediaLabels = ['image' => '📷 Photo', 'video' => '🎬 Video', 'audio' => '🎵 Audio', 'document' => '📄 Document', 'sticker' => '🙂 Sticker', 'location' => '📍 Location', 'interactive' => '🔘 Button reply'];
 @endphp
 
@@ -164,17 +165,42 @@
                         <div class="wn-bubble {{ $msg->status === 'failed' ? 'is-failed' : '' }}">
                             @if ($msg->type === 'template')
                                 <span class="wn-bubble__label">Template{{ $msg->messageTemplate?->name ? ' · '.$msg->messageTemplate->name : '' }}</span>
-                            @elseif (isset($mediaLabels[$msg->type]))
+                            @elseif (isset($mediaLabels[$msg->type]) && ! $mediaService->hasMedia($msg))
                                 <span class="wn-bubble__label">{{ $mediaLabels[$msg->type] }}</span>
                             @endif
 
-                            @if ($msg->media_url)
-                                <a class="wn-bubble__media" href="{{ $msg->media_url }}" target="_blank" rel="noopener">Open {{ $msg->type }}</a>
+                            @if ($mediaService->hasMedia($msg))
+                                @php $src = route('messages.media', $msg->id); @endphp
+                                <div class="wn-media wn-media--{{ $msg->type }}">
+                                    @switch($msg->type)
+                                        @case('image')
+                                        @case('sticker')
+                                            <a href="{{ $src }}" target="_blank" rel="noopener" title="Open full size">
+                                                <img src="{{ $src }}" alt="{{ $msg->body ?: 'Photo' }}" loading="lazy" onerror="this.closest('.wn-media').classList.add('is-missing')">
+                                            </a>
+                                            @break
+                                        @case('video')
+                                            <video src="{{ $src }}" controls preload="metadata"></video>
+                                            @break
+                                        @case('audio')
+                                            <audio src="{{ $src }}" controls preload="none"></audio>
+                                            @break
+                                        @default
+                                            <a class="wn-doc" href="{{ $src }}?download=1">
+                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>
+                                                <span>
+                                                    <b>{{ $mediaService->filename($msg) }}</b>
+                                                    <small>{{ strtoupper(pathinfo($mediaService->filename($msg), PATHINFO_EXTENSION) ?: 'File') }} · Download</small>
+                                                </span>
+                                            </a>
+                                    @endswitch
+                                    <span class="wn-media__missing">This file is no longer available from WhatsApp.</span>
+                                </div>
                             @endif
 
                             @if (filled($msg->body))
                                 <div class="wn-bubble__text">{!! nl2br(e($msg->body)) !!}</div>
-                            @elseif (! isset($mediaLabels[$msg->type]) && ! $msg->media_url)
+                            @elseif (! isset($mediaLabels[$msg->type]) && ! $mediaService->hasMedia($msg))
                                 <div class="wn-bubble__text wn-muted">Unsupported message</div>
                             @endif
 
@@ -241,19 +267,40 @@
 
                 <div x-data="{ templateOpen: {{ $closesAt ? 'false' : 'true' }} }">
                     @if ($closesAt)
+                        @if ($attachment)
+                            <div class="wn-attachment">
+                                @if (str_starts_with((string) $attachment->getMimeType(), 'image/') && $attachment->isPreviewable())
+                                    <img src="{{ $attachment->temporaryUrl() }}" alt="">
+                                @else
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
+                                @endif
+                                <span><b>{{ $attachment->getClientOriginalName() }}</b><small>{{ number_format($attachment->getSize() / 1024 / 1024, 2) }} MB · type a caption below (optional)</small></span>
+                                <button type="button" class="wn-icon-btn" wire:click="removeAttachment" aria-label="Remove file">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                                </button>
+                            </div>
+                        @endif
+                        @error('attachment')<div class="wn-notice wn-notice--danger">{{ $message }}</div>@enderror
+                        <div class="wn-uploading" wire:loading wire:target="attachment">Uploading file…</div>
+
                         <form class="wn-input" wire:submit="sendMessage">
-                            <textarea wire:model="message" rows="1" maxlength="4096" placeholder="Type a message"
+                            <label class="wn-icon-btn" title="Attach a photo, video, audio or document" aria-label="Attach a file">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m21.4 11.6-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
+                                <input type="file" wire:model="attachment" hidden
+                                       accept="image/jpeg,image/png,video/mp4,video/3gpp,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv">
+                            </label>
+                            <textarea wire:model="message" rows="1" maxlength="4096" placeholder="{{ $attachment ? 'Add a caption (optional)' : 'Type a message' }}"
                                       x-on:input="$el.style.height = 'auto'; $el.style.height = Math.min($el.scrollHeight, 160) + 'px'"
                                       x-on:keydown.enter="if (! $event.shiftKey) { $event.preventDefault(); $wire.sendMessage().then(() => { $el.style.height = 'auto' }) }"
                                       aria-label="Message"></textarea>
                             <button type="button" class="wn-icon-btn" x-on:click="templateOpen = ! templateOpen" title="Send a template" aria-label="Send a template">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
                             </button>
-                            <button type="submit" class="wn-send" aria-label="Send" wire:loading.attr="disabled" wire:target="sendMessage">
+                            <button type="submit" class="wn-send" aria-label="Send" wire:loading.attr="disabled" wire:target="sendMessage,attachment">
                                 <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
                             </button>
                         </form>
-                        <p class="wn-hint">Enter to send · Shift + Enter for a new line</p>
+                        <p class="wn-hint">Enter to send · Shift + Enter for a new line · 📎 photos (JPG/PNG, 5 MB), video, audio and documents (16 MB)</p>
                     @endif
 
                     <div class="wn-template" x-show="templateOpen" x-cloak>
@@ -409,6 +456,28 @@
     .wn-bubble.is-failed { box-shadow: 0 0 0 1px rgba(220, 38, 38, .45); }
     .wn-bubble__label { display: block; font-size: .7rem; font-weight: 700; color: var(--wn-brand); margin-bottom: 2px; text-transform: none; }
     .wn-bubble__text { white-space: normal; overflow-wrap: anywhere; }
+    .wn-media { margin: 2px -4px 4px; }
+    .wn-media img { display: block; max-width: min(320px, 100%); max-height: 360px; border-radius: 8px; object-fit: cover; background: var(--wn-soft); }
+    .wn-media--sticker img { max-width: 160px; background: none; }
+    .wn-media video { display: block; max-width: min(340px, 100%); max-height: 360px; border-radius: 8px; background: #000; }
+    .wn-media audio { display: block; width: min(300px, 70vw); }
+    .wn-doc { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, .05); color: inherit; text-decoration: none; min-width: 220px; }
+    .dark .wn-doc { background: rgba(255, 255, 255, .06); }
+    .wn-doc svg { width: 30px; height: 30px; flex-shrink: 0; color: var(--wn-brand); }
+    .wn-doc span { display: grid; min-width: 0; }
+    .wn-doc b { font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wn-doc small { color: var(--wn-muted); font-size: .72rem; }
+    .wn-media__missing { display: none; font-size: .78rem; color: var(--wn-muted); font-style: italic; }
+    .wn-media.is-missing a, .wn-media.is-missing img { display: none; }
+    .wn-media.is-missing .wn-media__missing { display: block; }
+    .wn-attachment { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--wn-soft); border: 1px solid var(--wn-line); }
+    .wn-attachment img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; }
+    .wn-attachment > svg { width: 28px; height: 28px; color: var(--wn-brand); }
+    .wn-attachment span { flex: 1; display: grid; min-width: 0; }
+    .wn-attachment b { font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wn-attachment small { color: var(--wn-muted); font-size: .74rem; }
+    .wn-uploading { font-size: .78rem; color: var(--wn-muted); }
+    label.wn-icon-btn { cursor: pointer; }
     .wn-bubble__media { display: inline-block; margin: 2px 0 4px; color: var(--wn-brand); font-weight: 600; font-size: .82rem; }
     .wn-bubble__error { margin-top: 4px; font-size: .76rem; color: var(--wn-danger); }
     .wn-bubble__meta { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 2px; font-size: .68rem; color: var(--wn-muted); }
