@@ -18,6 +18,7 @@ use Illuminate\Support\Collection;
 use InvalidArgumentException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
+use Livewire\WithFileUploads;
 use Throwable;
 use UnitEnum;
 
@@ -29,6 +30,8 @@ use UnitEnum;
  */
 class Chat extends Page
 {
+    use WithFileUploads;
+
     protected string $view = 'filament.admin.pages.chat';
 
     protected static ?string $navigationLabel = 'Chat';
@@ -45,6 +48,9 @@ class Chat extends Page
     public ?int $selectedConversationId = null;
 
     public string $message = '';
+
+    /** File chosen in the composer (image, video, audio or document). */
+    public $attachment = null;
 
     public string $search = '';
 
@@ -378,12 +384,30 @@ class Chat extends Page
         unset($this->selectedConversation, $this->conversations, $this->counts);
     }
 
+    public function updatedAttachment(): void
+    {
+        $this->resetErrorBag('attachment');
+        $this->validate(['attachment' => ['file', 'max:16384']], [], ['attachment' => 'file']);
+    }
+
+    public function removeAttachment(): void
+    {
+        $this->attachment = null;
+        $this->resetErrorBag('attachment');
+    }
+
     public function sendMessage(): void
     {
         $conversation = $this->selectedConversation;
         $body = trim($this->message);
 
-        if (! $conversation || $body === '') {
+        if (! $conversation || ($body === '' && ! $this->attachment)) {
+            return;
+        }
+
+        if ($this->attachment) {
+            $this->sendAttachment($conversation, $body);
+
             return;
         }
 
@@ -459,6 +483,46 @@ class Chat extends Page
 
         $this->selectedTemplateId = null;
         $this->templateVariables = [];
+    }
+
+    /**
+     * Upload the chosen file to WhatsApp and send it (text becomes the caption).
+     */
+    protected function sendAttachment(Conversation $conversation, string $caption): void
+    {
+        $this->validate(['attachment' => ['required', 'file', 'max:16384']], [], ['attachment' => 'file']);
+
+        if (! $this->windowClosesAt) {
+            Notification::make()
+                ->title('The 24-hour reply window is closed')
+                ->body('Files can only be sent within 24 hours of the customer\'s last message. Send an approved template first.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        $sender = $conversation->whatsappPhoneNumber;
+
+        if (! $sender || $sender->status !== 'connected') {
+            Notification::make()->title('This conversation\'s WhatsApp number is not connected.')->danger()->send();
+
+            return;
+        }
+
+        try {
+            $attributes = app(\App\Services\Messaging\MessageMediaService::class)
+                ->prepareOutbound($sender, $this->attachment, $caption ?: null);
+        } catch (\RuntimeException $e) {
+            Notification::make()->title('The file could not be sent')->body($e->getMessage())->danger()->send();
+
+            return;
+        }
+
+        $this->queue($conversation, $attributes);
+
+        $this->attachment = null;
+        $this->message = '';
     }
 
     /**

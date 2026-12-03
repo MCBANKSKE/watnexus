@@ -86,9 +86,24 @@ class Conversation extends Model
     public function updateLastMessage(Message $message): void
     {
         $this->update([
-            'last_message' => $message->body,
+            'last_message' => static::previewFor($message),
             'last_message_at' => $message->created_at ?? now(),
             'last_message_direction' => $message->direction,
         ]);
+    }
+
+    /**
+     * Text shown in the inbox list for a message (media without a caption
+     * gets a label such as "📷 Photo").
+     */
+    public static function previewFor(Message $message): ?string
+    {
+        $labels = ['image' => '📷 Photo', 'video' => '🎬 Video', 'audio' => '🎵 Audio', 'document' => '📄 Document', 'sticker' => '🙂 Sticker', 'location' => '📍 Location'];
+
+        if (filled($message->body)) {
+            return isset($labels[$message->type]) ? $labels[$message->type].': '.$message->body : $message->body;
+        }
+
+        return $labels[$message->type] ?? null;
     }
 }

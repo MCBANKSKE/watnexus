@@ -97,6 +97,11 @@ Route::middleware(['auth'])->group(function () {
             : view('account-suspended', ['company' => $company]);
     })->name('account.suspended');
 
+    Route::get('/media/messages/{message}', [\App\Http\Controllers\MessageMediaController::class, 'show'])
+        ->whereNumber('message')
+        ->middleware('verified')
+        ->name('messages.media');
+
     Route::get('/impersonate/stop', [\App\Http\Controllers\ImpersonationController::class, 'stop'])
         ->name('impersonate.stop');
 

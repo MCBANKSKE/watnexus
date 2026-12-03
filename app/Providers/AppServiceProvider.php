@@ -24,6 +24,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Chat attachments: WhatsApp accepts video/audio/documents up to 16 MB.
+        config(['livewire.temporary_file_upload.rules' => ['required', 'file', 'max:16384']]);
+
         $this->configureRateLimiting();
     }
 
