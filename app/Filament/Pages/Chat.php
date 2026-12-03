@@ -52,6 +52,9 @@ class Chat extends Page
     /** File chosen in the composer (image, video, audio or document). */
     public $attachment = null;
 
+    /** Caption typed on the attachment preview. */
+    public string $attachmentCaption = '';
+
     public string $search = '';
 
     public string $filter = 'open';
@@ -197,6 +200,35 @@ class Chat extends Page
         $closes = \Illuminate\Support\Carbon::parse($lastInbound)->addDay();
 
         return $closes->isFuture() ? $closes : null;
+    }
+
+    /**
+     * Facts about the selected customer for the details panel.
+     */
+    #[Computed]
+    public function contactDetails(): ?array
+    {
+        $conversation = $this->selectedConversation;
+        $contact = $conversation?->contact;
+
+        if (! $contact) {
+            return null;
+        }
+
+        $messages = Message::query()->where('conversation_id', $conversation->id);
+
+        return [
+            'country' => static::countryLabel($contact),
+            'lists' => $contact->contactLists()->pluck('name')->all(),
+            'first_contact' => (clone $messages)->min('created_at'),
+            'total' => (clone $messages)->count(),
+            'received' => (clone $messages)->where('direction', 'inbound')->count(),
+            'sent' => (clone $messages)->where('direction', 'outbound')->count(),
+            'failed' => (clone $messages)->where('status', 'failed')->count(),
+            'last_inbound' => (clone $messages)->where('direction', 'inbound')->max('created_at'),
+            'campaigns' => $contact->campaigns()->count(),
+            'files' => (clone $messages)->whereIn('type', ['image', 'video', 'audio', 'document', 'sticker'])->latest('id')->limit(9)->get(),
+        ];
     }
 
     #[Computed]
@@ -393,6 +425,7 @@ class Chat extends Page
     public function removeAttachment(): void
     {
         $this->attachment = null;
+        $this->attachmentCaption = '';
         $this->resetErrorBag('attachment');
     }
 
@@ -406,7 +439,8 @@ class Chat extends Page
         }
 
         if ($this->attachment) {
-            $this->sendAttachment($conversation, $body);
+            $caption = trim($this->attachmentCaption) !== '' ? trim($this->attachmentCaption) : $body;
+            $this->sendAttachment($conversation, $caption);
 
             return;
         }
@@ -521,8 +555,36 @@ class Chat extends Page
 
         $this->queue($conversation, $attributes);
 
+        // WhatsApp does not support captions on audio or stickers: send the
+        // text as its own message so it is not lost.
+        if ($caption !== '' && $attributes['body'] === null) {
+            $this->queue($conversation, ['type' => 'text', 'body' => $caption]);
+        }
+
         $this->attachment = null;
+        $this->attachmentCaption = '';
         $this->message = '';
+    }
+
+    /**
+     * Opt a customer out of (or back into) messages from this company.
+     */
+    public function toggleBlocked(): void
+    {
+        $contact = $this->selectedConversation?->contact;
+
+        if (! $contact) {
+            return;
+        }
+
+        $contact->update(['status' => $contact->status === 'blocked' ? 'active' : 'blocked']);
+
+        Notification::make()
+            ->title($contact->status === 'blocked' ? 'Contact opted out — campaigns will skip them' : 'Contact can receive messages again')
+            ->success()
+            ->send();
+
+        unset($this->selectedConversation, $this->contactDetails);
     }
 
     /**

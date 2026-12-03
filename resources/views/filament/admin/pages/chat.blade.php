@@ -9,19 +9,43 @@
     $mediaLabels = ['image' => '📷 Photo', 'video' => '🎬 Video', 'audio' => '🎵 Audio', 'document' => '📄 Document', 'sticker' => '🙂 Sticker', 'location' => '📍 Location', 'interactive' => '🔘 Button reply'];
 @endphp
 
-<div class="wn-chat {{ $conversation ? 'has-selection' : '' }} {{ $showNewChat ? 'is-new' : '' }}" wire:poll.10s.visible>
+<div class="wn-chat {{ $conversation ? 'has-selection' : '' }} {{ $showNewChat ? 'is-new' : '' }}" wire:poll.10s.visible
+     x-data="{
+        rail: false, width: 340, info: true,
+        init() {
+            let saved = {}
+            try { saved = JSON.parse(localStorage.getItem('wn-chat-layout') || '{}') } catch (e) {}
+            Object.assign(this, saved)
+            if (! ('info' in saved) && window.innerWidth < 1200) this.info = false
+        },
+        save() { try { localStorage.setItem('wn-chat-layout', JSON.stringify({ rail: this.rail, width: this.width, info: this.info })) } catch (e) {} },
+        resize(event) {
+            const startX = event.clientX, startW = this.width
+            const move = (e) => { this.width = Math.min(560, Math.max(260, startW + e.clientX - startX)) }
+            const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.body.style.userSelect = ''; this.save() }
+            document.body.style.userSelect = 'none'
+            window.addEventListener('pointermove', move)
+            window.addEventListener('pointerup', up)
+        },
+        focusMode() { $store.sidebar?.isOpen ? $store.sidebar.close() : $store.sidebar?.open() },
+     }"
+     :class="{ 'is-rail': rail, 'show-info': info }"
+     :style="`--wn-list-w: ${rail ? 76 : width}px`">
 
     {{-- ============ Conversation list ============ --}}
     <aside class="wn-list" aria-label="Conversations">
         <div class="wn-list__head">
             <div class="wn-list__title">
-                <div>
+                <button type="button" class="wn-icon-btn wn-collapse" x-on:click="rail = ! rail; save()" :title="rail ? 'Expand conversations' : 'Collapse conversations'" :aria-label="rail ? 'Expand conversations' : 'Collapse conversations'">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path x-show="! rail" d="m15.5 10-2 2 2 2"/><path x-show="rail" d="m13.5 10 2 2-2 2"/></svg>
+                </button>
+                <div class="wn-list__label">
                     <h2>Inbox</h2>
                     <span>{{ number_format($this->counts['all']) }} conversations</span>
                 </div>
-                <button type="button" class="wn-new" wire:click="openNewChat">
+                <button type="button" class="wn-new" wire:click="openNewChat" title="New chat">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-                    New chat
+                    <span>New chat</span>
                 </button>
             </div>
             <label class="wn-search">
@@ -44,8 +68,12 @@
             @forelse ($this->conversations as $item)
                 @php $c = $item->contact; @endphp
                 <button type="button" wire:key="conv-{{ $item->id }}" wire:click="selectConversation({{ $item->id }})"
+                        title="{{ \App\Filament\Pages\Chat::displayName($c) }}"
                         class="wn-item {{ $selectedConversationId === $item->id ? 'is-active' : '' }} {{ $item->unread_count ? 'is-unread' : '' }}">
-                    <span class="wn-avatar" style="--hue: {{ \App\Filament\Pages\Chat::avatarHue($c) }}">{{ \App\Filament\Pages\Chat::initials($c) }}</span>
+                    <span class="wn-avatar" style="--hue: {{ \App\Filament\Pages\Chat::avatarHue($c) }}">
+                        {{ \App\Filament\Pages\Chat::initials($c) }}
+                        @if ($item->unread_count)<i class="wn-avatar__dot">{{ $item->unread_count > 9 ? '9+' : $item->unread_count }}</i>@endif
+                    </span>
                     <span class="wn-item__body">
                         <span class="wn-item__row">
                             <span class="wn-item__name">{{ \App\Filament\Pages\Chat::displayName($c) }} <small class="wn-flag">{{ \App\Filament\Pages\Chat::flag($c) }}</small></span>
@@ -80,6 +108,8 @@
             @endforelse
         </div>
     </aside>
+
+    <div class="wn-resizer" x-on:pointerdown.prevent="resize($event)" x-on:dblclick="width = 340; save()" title="Drag to resize · double-click to reset" aria-hidden="true"></div>
 
     {{-- ============ Chat panel ============ --}}
     <section class="wn-panel" aria-label="Conversation">
@@ -140,11 +170,12 @@
                             <option value="{{ $key }}" @selected($conversation->status === $key)>{{ $label }}</option>
                         @endforeach
                     </select>
-                    @if ($contact)
-                        <a class="wn-icon-btn" href="{{ \App\Filament\Resources\Contacts\ContactResource::getUrl('edit', ['record' => $contact]) }}" title="Contact details" aria-label="Contact details">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/></svg>
-                        </a>
-                    @endif
+                    <button type="button" class="wn-icon-btn wn-hide-mobile" x-on:click="focusMode()" title="Focus mode (hide the main menu)" aria-label="Focus mode">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/></svg>
+                    </button>
+                    <button type="button" class="wn-icon-btn" :class="{ 'is-on': info }" x-on:click="info = ! info; save()" title="Customer details" aria-label="Customer details">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
+                    </button>
                 </div>
             </header>
 
@@ -265,7 +296,8 @@
                     </div>
                 @endif
 
-                <div x-data="{ templateOpen: {{ $closesAt ? 'false' : 'true' }} }">
+                <div x-data="{ templateOpen: {{ $closesAt ? 'false' : 'true' }}, uploading: false }"
+                     x-on:livewire-upload-start="uploading = true" x-on:livewire-upload-finish="uploading = false" x-on:livewire-upload-error="uploading = false">
                     @if ($closesAt)
                         @if ($attachment)
                             <div class="wn-attachment">
@@ -274,7 +306,17 @@
                                 @else
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
                                 @endif
-                                <span><b>{{ $attachment->getClientOriginalName() }}</b><small>{{ number_format($attachment->getSize() / 1024 / 1024, 2) }} MB · type a caption below (optional)</small></span>
+                                @php $attachmentKind = app(\App\Services\Messaging\MessageMediaService::class)->typeForMime((string) $attachment->getMimeType()); @endphp
+                                <span class="wn-attachment__info">
+                                    <b>{{ $attachment->getClientOriginalName() }}</b>
+                                    <small>{{ number_format($attachment->getSize() / 1024 / 1024, 2) }} MB · {{ ucfirst($attachmentKind) }}</small>
+                                    <input type="text" class="wn-caption" wire:model.live.debounce.250ms="attachmentCaption" maxlength="1024"
+                                           placeholder="{{ in_array($attachmentKind, ['audio', 'sticker'], true) ? 'Message to send after the file (optional)' : 'Add a caption (optional)' }}"
+                                           x-on:keydown.enter.prevent="if (! uploading) $wire.sendMessage()">
+                                    @if (in_array($attachmentKind, ['audio', 'sticker'], true))
+                                        <small>WhatsApp doesn't show captions on {{ $attachmentKind }}s — any text is sent as a separate message.</small>
+                                    @endif
+                                </span>
                                 <button type="button" class="wn-icon-btn" wire:click="removeAttachment" aria-label="Remove file">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
                                 </button>
@@ -283,20 +325,21 @@
                         @error('attachment')<div class="wn-notice wn-notice--danger">{{ $message }}</div>@enderror
                         <div class="wn-uploading" wire:loading wire:target="attachment">Uploading file…</div>
 
-                        <form class="wn-input" wire:submit="sendMessage">
+                        <form class="wn-input" wire:submit="sendMessage"
+                              x-on:livewire-upload-start="uploading = true" x-on:livewire-upload-finish="uploading = false" x-on:livewire-upload-error="uploading = false">
                             <label class="wn-icon-btn" title="Attach a photo, video, audio or document" aria-label="Attach a file">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m21.4 11.6-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
                                 <input type="file" wire:model="attachment" hidden
                                        accept="image/jpeg,image/png,video/mp4,video/3gpp,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv">
                             </label>
-                            <textarea wire:model="message" rows="1" maxlength="4096" placeholder="{{ $attachment ? 'Add a caption (optional)' : 'Type a message' }}"
+                            <textarea wire:model="message" rows="1" maxlength="4096" placeholder="{{ $attachment ? 'Or type the caption here' : 'Type a message' }}"
                                       x-on:input="$el.style.height = 'auto'; $el.style.height = Math.min($el.scrollHeight, 160) + 'px'"
-                                      x-on:keydown.enter="if (! $event.shiftKey) { $event.preventDefault(); $wire.sendMessage().then(() => { $el.style.height = 'auto' }) }"
+                                      x-on:keydown.enter="if (! $event.shiftKey) { $event.preventDefault(); if (! uploading) $wire.sendMessage().then(() => { $el.style.height = 'auto' }) }"
                                       aria-label="Message"></textarea>
                             <button type="button" class="wn-icon-btn" x-on:click="templateOpen = ! templateOpen" title="Send a template" aria-label="Send a template">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
                             </button>
-                            <button type="submit" class="wn-send" aria-label="Send" wire:loading.attr="disabled" wire:target="sendMessage,attachment">
+                            <button type="submit" class="wn-send" aria-label="Send" :disabled="uploading" wire:loading.attr="disabled" wire:target="sendMessage,attachment">
                                 <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
                             </button>
                         </form>
@@ -345,6 +388,66 @@
             </div>
         @endif
     </section>
+
+    {{-- ============ Customer details ============ --}}
+    @if ($conversation && ($details = $this->contactDetails))
+        @php $contact = $conversation->contact; @endphp
+        <aside class="wn-info" aria-label="Customer details" x-show="info" x-cloak>
+            <header class="wn-info__head">
+                <strong>Customer details</strong>
+                <button type="button" class="wn-icon-btn" x-on:click="info = false; save()" aria-label="Close details">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
+            </header>
+            <div class="wn-info__body">
+                <div class="wn-info__profile">
+                    <span class="wn-avatar wn-avatar--xl" style="--hue: {{ \App\Filament\Pages\Chat::avatarHue($contact) }}">{{ \App\Filament\Pages\Chat::initials($contact) }}</span>
+                    <strong>{{ \App\Filament\Pages\Chat::displayName($contact) }}</strong>
+                    <span>+{{ $contact->phone }}</span>
+                    @if ($details['country'])<span>{{ $details['country'] }}</span>@endif
+                    @if ($contact->status === 'blocked')<span class="wn-tag wn-tag--blocked">Opted out</span>@endif
+                </div>
+
+                <dl class="wn-facts">
+                    @if ($contact->whatsapp_name && $contact->whatsapp_name !== $contact->name)
+                        <div><dt>WhatsApp name</dt><dd>{{ $contact->whatsapp_name }}</dd></div>
+                    @endif
+                    @if ($contact->email)<div><dt>Email</dt><dd>{{ $contact->email }}</dd></div>@endif
+                    <div><dt>Messages</dt><dd>{{ number_format($details['total']) }} <small>({{ $details['received'] }} in · {{ $details['sent'] }} out{{ $details['failed'] ? ' · '.$details['failed'].' failed' : '' }})</small></dd></div>
+                    <div><dt>Last message from them</dt><dd>{{ $details['last_inbound'] ? \Illuminate\Support\Carbon::parse($details['last_inbound'])->diffForHumans() : 'Never' }}</dd></div>
+                    <div><dt>First contact</dt><dd>{{ $details['first_contact'] ? \Illuminate\Support\Carbon::parse($details['first_contact'])->format('M j, Y') : '—' }}</dd></div>
+                    <div><dt>Campaigns received</dt><dd>{{ $details['campaigns'] }}</dd></div>
+                    <div><dt>Lists</dt><dd>
+                        @forelse ($details['lists'] as $list)<span class="wn-pill">{{ $list }}</span>@empty — @endforelse
+                    </dd></div>
+                </dl>
+
+                @if ($details['files']->isNotEmpty())
+                    <div class="wn-info__section">
+                        <h4>Shared files</h4>
+                        <div class="wn-files">
+                            @foreach ($details['files'] as $file)
+                                @php $fileUrl = route('messages.media', $file->id); @endphp
+                                @if (in_array($file->type, ['image', 'sticker'], true))
+                                    <a href="{{ $fileUrl }}" target="_blank" rel="noopener" class="wn-files__thumb"><img src="{{ $fileUrl }}" alt="" loading="lazy" onerror="this.parentElement.classList.add('is-missing')"></a>
+                                @else
+                                    <a href="{{ $fileUrl }}?download=1" class="wn-files__thumb wn-files__doc" title="{{ $mediaService->filename($file) }}">{{ strtoupper(pathinfo($mediaService->filename($file), PATHINFO_EXTENSION) ?: $file->type) }}</a>
+                                @endif
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+
+                <div class="wn-info__actions">
+                    <a class="wn-btn-ghost" href="{{ \App\Filament\Resources\Contacts\ContactResource::getUrl('edit', ['record' => $contact]) }}">Edit contact</a>
+                    <button type="button" class="wn-btn-ghost {{ $contact->status === 'blocked' ? '' : 'is-danger' }}" wire:click="toggleBlocked"
+                            wire:confirm="{{ $contact->status === 'blocked' ? 'Allow messages to this customer again?' : 'Opt this customer out? Campaigns will skip them.' }}">
+                        {{ $contact->status === 'blocked' ? 'Allow messages again' : 'Opt out (block)' }}
+                    </button>
+                </div>
+            </div>
+        </aside>
+    @endif
 </div>
 
 <style>
@@ -519,9 +622,86 @@
     .wn-placeholder h3 { margin: 0 0 6px; color: var(--wn-text); font-size: 1.1rem; font-weight: 700; }
     .wn-placeholder p { margin: 0; line-height: 1.55; }
 
+    /* Dark-mode contrast */
+    .wn-new span { color: inherit; }
+    .dark .wn-new, .dark .wn-send { color: #052e16; }
+    .dark .wn-bubble__error, .dark .wn-tick.is-failed { color: #fca5a5; }
+    .dark .wn-btn-ghost.is-danger { color: #fca5a5; }
+
+    /* ---------- Flexible layout ---------- */
+    .wn-chat { grid-template-columns: var(--wn-list-w, 340px) 0 minmax(0, 1fr) 0; transition: grid-template-columns .18s ease; }
+    .wn-chat.show-info.has-selection { grid-template-columns: var(--wn-list-w, 340px) 0 minmax(0, 1fr) 300px; }
+    .wn-resizer { position: relative; z-index: 5; cursor: col-resize; }
+    .wn-resizer::before { content: ''; position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; }
+    .wn-resizer:hover::before { background: linear-gradient(90deg, transparent 3px, var(--wn-brand) 3px, var(--wn-brand) 5px, transparent 5px); }
+    .wn-chat.is-rail .wn-resizer { pointer-events: none; }
+    .wn-list__title { gap: 6px; }
+    .wn-list__label { flex: 1; min-width: 0; display: grid; }
+    .wn-collapse { margin-left: -6px; }
+    .wn-icon-btn.is-on { color: var(--wn-brand); background: var(--wn-brand-soft); }
+
+    /* Collapsed rail */
+    .wn-chat.is-rail .wn-list__head { padding: 12px 8px; justify-items: center; }
+    .wn-chat.is-rail .wn-list__title { flex-direction: column; }
+    .wn-chat.is-rail .wn-collapse { margin: 0; }
+    .wn-chat.is-rail .wn-list__label,
+    .wn-chat.is-rail .wn-search,
+    .wn-chat.is-rail .wn-filters,
+    .wn-chat.is-rail .wn-item__body,
+    .wn-chat.is-rail .wn-new span,
+    .wn-chat.is-rail .wn-empty-list p, .wn-chat.is-rail .wn-empty-list small, .wn-chat.is-rail .wn-empty-list button { display: none; }
+    .wn-chat.is-rail .wn-new { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 12px; }
+    .wn-chat.is-rail .wn-new svg { width: 18px; height: 18px; }
+    .wn-chat.is-rail .wn-list__items { padding: 6px 4px; }
+    .wn-chat.is-rail .wn-item { justify-content: center; padding: 6px 0; }
+    .wn-avatar { position: relative; }
+    .wn-avatar__dot { display: none; position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--wn-brand); color: #fff; font-size: .62rem; font-style: normal; font-weight: 800; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--wn-bg); }
+    .wn-chat.is-rail .wn-avatar__dot { display: block; }
+
+    /* Customer details */
+    .wn-info { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--wn-line); background: var(--wn-bg); overflow: hidden; }
+    .wn-info__head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--wn-line); min-height: 63px; }
+    .wn-info__body { flex: 1; overflow-y: auto; padding: 18px 16px; display: grid; gap: 18px; align-content: start; }
+    .wn-info__profile { display: grid; justify-items: center; gap: 3px; text-align: center; }
+    .wn-info__profile strong { font-size: 1.05rem; margin-top: 8px; }
+    .wn-info__profile span { color: var(--wn-muted); font-size: .82rem; }
+    .wn-avatar--xl { width: 72px; height: 72px; font-size: 1.4rem; }
+    .wn-facts { display: grid; gap: 10px; margin: 0; }
+    .wn-facts div { display: grid; gap: 1px; }
+    .wn-facts dt { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--wn-muted); }
+    .wn-facts dd { margin: 0; font-size: .86rem; }
+    .wn-facts small { color: var(--wn-muted); }
+    .wn-pill { display: inline-block; margin: 2px 4px 0 0; padding: 2px 8px; border-radius: 999px; background: var(--wn-soft); font-size: .75rem; }
+    .wn-info__section h4 { margin: 0 0 8px; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--wn-muted); }
+    .wn-files { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .wn-files__thumb { aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: var(--wn-soft); display: grid; place-items: center; text-decoration: none; }
+    .wn-files__thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .wn-files__thumb.is-missing img { display: none; }
+    .wn-files__doc { color: var(--wn-brand); font-weight: 800; font-size: .72rem; }
+    .wn-info__actions { display: grid; gap: 8px; }
+    .wn-info__actions .wn-btn-ghost { display: grid; place-items: center; text-decoration: none; font-size: .85rem; }
+    .wn-btn-ghost.is-danger { color: var(--wn-danger); }
+    .wn-tag--blocked { background: rgba(220, 38, 38, .1); color: var(--wn-danger); margin-top: 4px; }
+
+    /* Caption on attachment */
+    .wn-attachment { align-items: flex-start; }
+    .wn-attachment__info { flex: 1; display: grid; gap: 3px; min-width: 0; }
+    .wn-caption { width: 100%; margin-top: 4px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--wn-line); background: var(--wn-bg); color: var(--wn-text); font: inherit; font-size: .86rem; }
+    .wn-caption:focus { outline: none; border-color: var(--wn-brand); box-shadow: 0 0 0 3px var(--wn-brand-soft); }
+
+    @media (max-width: 1200px) {
+        .wn-chat.show-info.has-selection { grid-template-columns: var(--wn-list-w, 340px) 0 minmax(0, 1fr) 0; }
+        .wn-chat.show-info.has-selection .wn-info { position: absolute; right: 0; top: 0; bottom: 0; width: min(320px, 90%); z-index: 20; box-shadow: -12px 0 32px rgba(0, 0, 0, .12); }
+        .wn-chat { position: relative; }
+    }
+
     /* Phone / tablet: one pane at a time */
     @media (max-width: 900px) {
-        .wn-chat { grid-template-columns: 1fr; height: calc(100dvh - 7.5rem); border-radius: 14px; }
+        .wn-chat, .wn-chat.show-info.has-selection { grid-template-columns: 1fr !important; height: calc(100dvh - 7.5rem); border-radius: 14px; }
+        .wn-resizer, .wn-hide-mobile, .wn-collapse { display: none !important; }
+        .wn-chat.is-rail .wn-list__label, .wn-chat.is-rail .wn-search, .wn-chat.is-rail .wn-filters, .wn-chat.is-rail .wn-item__body, .wn-chat.is-rail .wn-new span { display: revert; }
+        .wn-chat.is-rail .wn-item { justify-content: flex-start; padding: 10px; }
+        .wn-chat.is-rail .wn-avatar__dot { display: none; }
         .wn-chat.has-selection .wn-list, .wn-chat.is-new .wn-list { display: none; }
         .wn-chat:not(.has-selection):not(.is-new) .wn-panel { display: none; }
         .wn-back { display: grid; }
