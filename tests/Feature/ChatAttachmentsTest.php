@@ -213,4 +213,50 @@ class ChatAttachmentsTest extends TestCase
             && $r['document']['filename'] === 'quote.pdf');
         $this->assertSame('sent', $message->fresh()->status);
     }
+
+    public function test_caption_box_is_used_and_audio_text_is_sent_separately(): void
+    {
+        Http::fake(['*' => Http::response(['id' => 'uploaded-x'])]);
+        $inbound = $this->receive(['type' => 'text', 'text' => ['body' => 'Hi']]);
+        Queue::fake();
+
+        Livewire::actingAs($this->user)
+            ->test(Chat::class)
+            ->call('selectConversation', $inbound->conversation_id)
+            ->set('attachment', UploadedFile::fake()->image('menu.jpg'))
+            ->set('attachmentCaption', 'Menu for today')
+            ->call('sendMessage')
+            ->assertSet('attachmentCaption', '');
+
+        $this->assertSame('Menu for today', Message::withoutGlobalScopes()->where('type', 'image')->value('body'));
+
+        Livewire::actingAs($this->user)
+            ->test(Chat::class)
+            ->call('selectConversation', $inbound->conversation_id)
+            ->set('attachment', UploadedFile::fake()->create('note.mp3', 50, 'audio/mpeg'))
+            ->set('attachmentCaption', 'Listen to this')
+            ->call('sendMessage');
+
+        $audio = Message::withoutGlobalScopes()->where('type', 'audio')->firstOrFail();
+        $this->assertNull($audio->body);
+        $this->assertDatabaseHas('messages', ['type' => 'text', 'body' => 'Listen to this', 'direction' => 'outbound']);
+    }
+
+    public function test_details_panel_and_opt_out(): void
+    {
+        Http::fake();
+        $inbound = $this->receive(['type' => 'text', 'text' => ['body' => 'Hi']]);
+
+        $page = Livewire::actingAs($this->user)
+            ->test(Chat::class)
+            ->call('selectConversation', $inbound->conversation_id)
+            ->assertSee('Customer details')
+            ->assertSee('Opt out (block)');
+
+        $page->call('toggleBlocked');
+        $this->assertSame('blocked', Contact::withoutGlobalScopes()->value('status'));
+
+        $page->call('toggleBlocked');
+        $this->assertSame('active', Contact::withoutGlobalScopes()->value('status'));
+    }
 }
