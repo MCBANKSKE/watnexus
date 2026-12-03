@@ -31,6 +31,11 @@
                     <div class="bp-alert">
                         Couldn't load the current profile from WhatsApp: {{ $loadError }}
                         @if (! empty($p)) Showing the last saved copy. @endif
+                        @if ($permissionProblem)
+                            <p class="bp-hint"><strong>How to fix:</strong> the WhatsApp connection can send messages but isn't allowed to manage the business profile.
+                                <a href="{{ route('whatsapp.connect') }}">Reconnect WhatsApp</a> and approve every permission, including <em>Manage WhatsApp Business accounts</em>.
+                                If you connected with a system-user token, give that system user <em>Full control</em> of the WhatsApp account and generate a new token with <code>whatsapp_business_management</code>.</p>
+                        @endif
                     </div>
                 @endif
 
@@ -85,6 +90,7 @@
         .bp-number select { border-radius: .5rem; border: 1px solid rgba(127, 127, 127, .3); padding: .5rem .75rem; background: transparent; }
         .bp-alert { padding: .75rem 1rem; border-radius: .75rem; background: rgba(245, 158, 11, .12); color: #92400e; font-size: .88rem; }
         .dark .bp-alert { color: #fcd34d; }
+        .bp-hint { margin: .5rem 0 0; } .bp-hint a { text-decoration: underline; font-weight: 600; }
         .bp-preview { position: sticky; top: 5.5rem; display: grid; gap: .6rem; }
         .bp-preview__label { margin: 0; font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .6; }
         .bp-phone { border-radius: 1.75rem; border: 8px solid #111b21; background: #f0f2f5; overflow: hidden; box-shadow: 0 20px 40px rgba(0, 0, 0, .15); }

@@ -49,6 +49,14 @@ class BusinessProfile extends Page
 
     public ?string $loadError = null;
 
+    public bool $permissionProblem = false;
+
+    /** Meta's "(#10) / (#200) Application does not have permission" errors. */
+    public static function isPermissionError(string $message): bool
+    {
+        return (bool) preg_match('/\(#(10|200|3)\)|does not have permission/i', $message);
+    }
+
     public function mount(): void
     {
         $this->phoneNumberId = $this->numbers->sortByDesc('is_default')->first()?->id;
@@ -76,6 +84,7 @@ class BusinessProfile extends Page
     public function loadProfile(): void
     {
         $this->loadError = null;
+        $this->permissionProblem = false;
         $number = $this->number;
 
         if (! $number) {
@@ -90,6 +99,7 @@ class BusinessProfile extends Page
         } catch (RuntimeException|HttpClientException $e) {
             report($e);
             $this->loadError = $e instanceof HttpClientException ? 'WhatsApp could not be reached.' : $e->getMessage();
+            $this->permissionProblem = self::isPermissionError($e->getMessage());
             $this->profile = $number->metadata['business_profile'] ?? [];
         }
 
@@ -187,7 +197,11 @@ class BusinessProfile extends Page
             );
         } catch (RuntimeException|HttpClientException $e) {
             report($e);
-            Notification::make()->title('Profile not updated')->body($e instanceof HttpClientException ? 'WhatsApp could not be reached. Try again in a moment.' : $e->getMessage())->danger()->persistent()->send();
+            Notification::make()->title('Profile not updated')->body(match (true) {
+                $e instanceof HttpClientException => 'WhatsApp could not be reached. Try again in a moment.',
+                self::isPermissionError($e->getMessage()) => 'WhatsApp refused: this connection is not allowed to manage the business profile. Reconnect WhatsApp and grant "Manage WhatsApp Business accounts" (full control).',
+                default => $e->getMessage(),
+            })->danger()->persistent()->send();
 
             return;
         } finally {
