@@ -16,7 +16,14 @@ Click **+ New chat**, pick the customer's country (or type the number with `+` a
 
 ## The 24-hour rule
 
-WhatsApp lets you send **free-form** replies only within **24 hours** of the customer's last message. After that, the customer must receive a **template** first. If a free-text reply fails with a re-engagement error, send a template to restart the conversation.
+WhatsApp lets businesses send **free-form** replies only within **24 hours** of the customer's last message. This is WhatsApp's own rule for every business using the WhatsApp Business API, so no provider can switch it off. After 24 hours, send an approved **template** to restart; as soon as the customer replies, you chat freely again. WatNexus only reminds you when fewer than 3 hours are left.
+
+Ways to chat freely more often:
+
+- **Get customers to message you first.** Every message from a customer opens a new 24-hour window. Admins find a **chat link and QR code** for each number under **WhatsApp → Phone Numbers → Chat link & QR**. Put it on receipts, your shop counter, flyers, your website and social media.
+- **Click-to-WhatsApp ads.** When someone messages you from a Facebook or Instagram ad, the conversation stays free for 72 hours.
+- **Keep a "follow-up" template ready.** For example: *Hi {{1}}, thanks for contacting us. Reply to this message to continue.* One tap restarts any chat.
+- **QR-linked numbers.** If you connected your WhatsApp Business app by QR code, you can also reply from the app on your phone at any time. Those messages show in the inbox marked 📱 Phone app.
 
 ## Conversations page
 

@@ -269,4 +269,24 @@ class TeamTest extends TestCase
         $apiMessage = Message::withoutGlobalScopes()->where('body', 'Order #12 shipped')->firstOrFail();
         $this->assertNull($apiMessage->sender_id);
     }
+
+    public function test_team_is_easy_to_find_for_admins(): void
+    {
+        $this->actingAs($this->admin)->get('/admin')->assertOk()
+            ->assertSee('Team & invitations')
+            ->assertSee(Team::getUrl(), false);
+
+        Livewire::actingAs($this->admin)->test(\App\Filament\Widgets\GettingStartedWidget::class)
+            ->assertSee('Invite your team')
+            ->assertSee('Invite people');
+    }
+
+    public function test_account_owners_attached_as_member_still_manage_the_company(): void
+    {
+        $owner = User::factory()->create(['is_superadmin' => true]);
+        $company = Company::create(['name' => 'Legacy', 'status' => 'active']);
+        $owner->attachToCompany($company, 'member');
+
+        $this->actingAs($owner)->get(Team::getUrl())->assertOk();
+    }
 }

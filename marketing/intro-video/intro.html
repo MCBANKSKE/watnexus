@@ -1,0 +1,325 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #070d1a; --bg2: #0d1730; --ink: #f1f5f9; --muted: #94a3b8;
+    --wa: #25d366; --blue: #3b82f6; --blue2: #60a5fa; --red: #f43f5e; --amber: #f59e0b;
+    --card: rgba(255,255,255,.07); --line: rgba(255,255,255,.13);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--bg); }
+  body { font-family: "Inter", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  h1, h2, .display { font-family: "Inter Display", "Inter", sans-serif; letter-spacing: -0.025em; }
+
+  #bg { position: absolute; inset: 0; background:
+      radial-gradient(700px 700px at var(--gx, 20%) var(--gy, 20%), rgba(37,211,102,.20), transparent 70%),
+      radial-gradient(800px 800px at var(--bx, 80%) var(--by, 80%), rgba(59,130,246,.22), transparent 70%),
+      linear-gradient(170deg, var(--bg), var(--bg2)); }
+  #grid { position: absolute; inset: 0; opacity: .22;
+      background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+      background-size: 72px 72px; mask-image: radial-gradient(circle at 50% 45%, #000 30%, transparent 75%); }
+
+  /* TikTok safe area: clear of the top bar, the right-hand buttons and the caption at the bottom */
+  .scene { position: absolute; left: 70px; right: 150px; top: 170px; bottom: 430px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; opacity: 0; }
+  .a { opacity: 0; will-change: transform, opacity; }
+
+  .kicker { font-size: 34px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--wa); }
+  .kicker.red { color: var(--red); }
+  .hook { font-size: 104px; font-weight: 900; line-height: 1.02; }
+  .h { font-size: 82px; font-weight: 850; font-weight: 800; line-height: 1.04; margin-top: 18px; }
+  .sub { font-size: 40px; line-height: 1.32; color: #cbd5e1; margin-top: 22px; }
+  .grad { background: linear-gradient(90deg, var(--wa), var(--blue2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .redgrad { background: linear-gradient(90deg, #fb7185, #f59e0b); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hl { background: var(--red); color: #fff; padding: 0 18px; border-radius: 16px; }
+
+  .phone { width: 440px; height: 640px; border-radius: 52px; background: #0b1220; border: 3px solid #1e293b; margin-top: 40px;
+      box-shadow: 0 40px 120px rgba(0,0,0,.55), inset 0 0 0 9px #111827; position: relative; overflow: hidden; text-align: left; }
+  .phone .top { height: 104px; background: #075e54; display: flex; align-items: flex-end; padding: 0 30px 20px; font-size: 30px; font-weight: 700; }
+  .notif { margin: 12px 18px 0; padding: 14px 18px; border-radius: 18px; background: #1e293b; font-size: 25px; display: flex; gap: 14px; align-items: center; }
+  .notif .dot { width: 44px; height: 44px; border-radius: 50%; background: var(--wa); flex: none; display: grid; place-items: center; font-weight: 700; color: #052e16; }
+  .notif small { display: block; color: var(--muted); font-size: 21px; }
+  .badge { position: absolute; top: 28px; right: 30px; min-width: 76px; height: 64px; padding: 0 16px; border-radius: 32px; background: var(--red); font-size: 34px; font-weight: 800; display: grid; place-items: center; }
+
+  .list { width: 100%; margin-top: 44px; position: relative; }
+  .row { display: flex; align-items: center; gap: 20px; padding: 22px 26px; border-radius: 22px; background: var(--card); border: 1px solid var(--line); font-size: 32px; margin-bottom: 14px; text-align: left; }
+  .row .av { width: 52px; height: 52px; border-radius: 50%; background: #334155; flex: none; }
+  .row .st { margin-left: auto; font-weight: 700; font-size: 28px; }
+  .ok { color: var(--wa); } .no { color: var(--red); }
+  .stamp { position: absolute; left: 50%; top: 50%; padding: 18px 34px; border: 8px solid var(--red); color: var(--red); font-size: 64px; font-weight: 900; border-radius: 18px; letter-spacing: .05em; background: rgba(7,13,26,.88); white-space: nowrap; }
+
+  .otp-wait { text-align: center; padding-top: 110px; }
+  .spinner { width: 120px; height: 120px; border-radius: 50%; border: 10px solid #1e293b; border-top-color: var(--amber); margin: 0 auto 36px; }
+  .otp-wait .t { font-size: 34px; color: #cbd5e1; } .otp-wait .c { font-size: 84px; font-weight: 800; margin-top: 10px; color: var(--amber); font-variant-numeric: tabular-nums; }
+
+  .q { width: 100%; padding: 34px 40px; border-radius: 28px; background: var(--card); border: 1px solid var(--line); font-size: 46px; font-weight: 700; text-align: left; margin-top: 26px; display: flex; gap: 26px; align-items: center; }
+  .q b { font-size: 76px; color: var(--amber); }
+
+  .chip { display: inline-block; padding: 16px 28px; border-radius: 999px; background: rgba(37,211,102,.12); border: 1px solid rgba(37,211,102,.35); color: #bbf7d0; font-size: 28px; font-weight: 600; margin-top: 40px; }
+
+  .steps { margin-top: 40px; width: 100%; }
+  .step { display: flex; gap: 24px; align-items: center; font-size: 36px; margin-bottom: 26px; text-align: left; font-weight: 600; }
+  .step .n { width: 72px; height: 72px; border-radius: 22px; background: linear-gradient(135deg, var(--wa), var(--blue)); display: grid; place-items: center; font-size: 36px; font-weight: 800; flex: none; }
+  .qr { width: 380px; height: 380px; border-radius: 34px; background: #fff; margin: 40px auto 0; position: relative; box-shadow: 0 40px 120px rgba(0,0,0,.5); }
+  .qr i { position: absolute; background: #0b1220; }
+  .scan { position: absolute; left: 18px; right: 18px; height: 6px; background: var(--wa); box-shadow: 0 0 30px var(--wa); border-radius: 3px; }
+
+  .chat { width: 100%; margin-top: 34px; border-radius: 34px; background: #0b1220; border: 1px solid var(--line); overflow: hidden; text-align: left; box-shadow: 0 40px 120px rgba(0,0,0,.5); }
+  .chat .head { display: flex; gap: 18px; align-items: center; padding: 24px 28px; background: #111a2e; font-size: 30px; font-weight: 700; }
+  .chat .head i { width: 56px; height: 56px; border-radius: 50%; background: var(--wa); display: grid; place-items: center; font-style: normal; color: #052e16; }
+  .chat .head small { display: block; font-size: 22px; color: var(--muted); font-weight: 500; }
+  .chat .body { padding: 26px; display: flex; flex-direction: column; gap: 16px; }
+  .b { max-width: 82%; padding: 18px 22px; border-radius: 22px; font-size: 30px; line-height: 1.3; }
+  .b.in { background: #1e293b; align-self: flex-start; border-bottom-left-radius: 6px; }
+  .b.out { background: #065f46; align-self: flex-end; border-bottom-right-radius: 6px; }
+  .b .m { display: block; font-size: 21px; color: #a7f3d0; margin-top: 8px; text-align: right; }
+  .b .m em { font-style: normal; font-weight: 700; color: #052e16; background: #6ee7b7; padding: 2px 12px; border-radius: 8px; margin-right: 8px; }
+
+  .camp { width: 100%; margin-top: 40px; padding: 40px; border-radius: 34px; background: #0b1220; border: 1px solid var(--line); text-align: left; box-shadow: 0 40px 120px rgba(0,0,0,.5); }
+  .camp h3 { font-size: 38px; } .camp .tpl { margin-top: 22px; padding: 26px; border-radius: 22px; background: #065f46; font-size: 30px; line-height: 1.4; }
+  .stat { margin-top: 22px; }
+  .stat .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .stat b { font-size: 54px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 28px; color: var(--muted); }
+  .bar { height: 14px; border-radius: 7px; background: #1e293b; margin-top: 10px; overflow: hidden; } .bar i { display: block; height: 100%; border-radius: 7px; }
+
+  .code { width: 100%; margin-top: 36px; padding: 32px 34px; border-radius: 28px; background: #020617; border: 1px solid var(--line); font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 26px; line-height: 1.55; white-space: pre; color: #e2e8f0; text-align: left; min-height: 330px; }
+  .code .k { color: #c084fc; } .code .s { color: #86efac; } .code .u { color: #93c5fd; }
+  .cursor { display: inline-block; width: 13px; height: 28px; background: var(--wa); vertical-align: -5px; }
+  .otp-msg { width: 100%; margin-top: 30px; padding: 28px 32px; border-radius: 28px; background: #1e293b; font-size: 32px; text-align: left; display: flex; gap: 24px; align-items: center; }
+  .otp-msg .ic { width: 80px; height: 80px; border-radius: 22px; background: var(--wa); display: grid; place-items: center; font-size: 44px; flex: none; }
+  .otp-msg b { font-size: 56px; letter-spacing: .12em; color: var(--wa); display: block; }
+  .otp-msg small { font-size: 22px; color: var(--muted); }
+
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 40px; width: 100%; }
+  .tile { padding: 30px 26px; border-radius: 28px; background: var(--card); border: 1px solid var(--line); text-align: left; }
+  .tile .ic { font-size: 54px; } .tile h4 { font-size: 34px; margin-top: 12px; line-height: 1.1; } .tile p { font-size: 23px; color: var(--muted); margin-top: 8px; line-height: 1.3; }
+
+  .logo { width: 100%; }
+  .cta-btn { display: inline-block; margin-top: 50px; padding: 30px 60px; border-radius: 999px; background: linear-gradient(90deg, var(--wa), #16a34a); color: #052e16; font-size: 50px; font-weight: 800; box-shadow: 0 20px 80px rgba(37,211,102,.45); }
+  .bio { margin-top: 34px; font-size: 38px; font-weight: 700; color: #e2e8f0; }
+</style>
+</head>
+<body>
+<div id="bg"></div><div id="grid"></div>
+
+<!-- 1. Hook (first second matters on TikTok) -->
+<section class="scene" data-start="0" data-end="3.6">
+  <p class="hook a" data-in="-1">Still running your business from</p>
+  <p class="hook a" data-in="-1" style="margin-top:20px"><span class="hl">ONE</span> phone? 📱</p>
+  <p class="sub a" data-in="1.0" style="font-size:44px;margin-top:50px">Here's what it's costing you 👇</p>
+</section>
+
+<!-- 2. One phone -->
+<section class="scene" data-start="3.5" data-end="9.2">
+  <p class="kicker red a" data-in="0.1">Problem #1</p>
+  <h2 class="h a" data-in="0.25">One phone.<br>Five staff. <span class="redgrad">99+ unread.</span></h2>
+  <div class="phone a" data-in="0.4" data-from="up">
+    <div class="top">Chats</div>
+    <div class="badge" data-count="1,99" data-cin="0.5" data-cdur="3.6" data-suffix="+">1</div>
+    <div class="notif a" data-in="0.7"><div class="dot">J</div><div>Jane<small>Is my order ready??</small></div></div>
+    <div class="notif a" data-in="1.2"><div class="dot" style="background:#60a5fa">B</div><div>Brian<small>Hello? Anyone there?</small></div></div>
+    <div class="notif a" data-in="1.7"><div class="dot" style="background:#f59e0b">A</div><div>Amina<small>Price for 3 pieces?</small></div></div>
+    <div class="notif a" data-in="2.2"><div class="dot" style="background:#c084fc">P</div><div>Peter<small>I paid, where's my receipt?</small></div></div>
+    <div class="notif a" data-in="2.9"><div class="dot" style="background:#f43f5e">K</div><div>Kevin<small>Never mind, I'll buy elsewhere</small></div></div>
+  </div>
+</section>
+
+<!-- 3. Broadcasts -->
+<section class="scene" data-start="9" data-end="14.7">
+  <p class="kicker red a" data-in="0.1">Problem #2</p>
+  <h2 class="h a" data-in="0.25">Broadcasts that<br>don't reach anyone.</h2>
+  <p class="sub a" data-in="0.8">App broadcasts only reach people who saved your number. Unofficial bulk tools can get you <b style="color:#fb7185">banned.</b></p>
+  <div class="list">
+    <div class="row a" data-in="1.0" data-from="right"><div class="av"></div>Jane Wanjiku<span class="st ok">✓ Delivered</span></div>
+    <div class="row a" data-in="1.2" data-from="right"><div class="av"></div>Brian Otieno<span class="st no">✕ Not sent</span></div>
+    <div class="row a" data-in="1.4" data-from="right"><div class="av"></div>Amina Hassan<span class="st no">✕ Not sent</span></div>
+    <div class="row a" data-in="1.6" data-from="right"><div class="av"></div>Peter Kamau<span class="st no">✕ Not sent</span></div>
+    <div class="stamp a" data-in="2.6" data-from="stamp">NUMBER BANNED</div>
+  </div>
+</section>
+
+<!-- 4. OTP -->
+<section class="scene" data-start="14.5" data-end="19.7">
+  <p class="kicker red a" data-in="0.1">Problem #3</p>
+  <h2 class="h a" data-in="0.25">SMS codes that<br><span class="redgrad">never arrive.</span></h2>
+  <p class="sub a" data-in="0.7">So customers give up before they sign in or pay.</p>
+  <div class="phone a" data-in="0.4" data-from="up" style="height:560px"><div class="top">Sign in</div>
+    <div class="otp-wait"><div class="spinner" data-spin="1"></div><p class="t">Waiting for your code…</p><p class="c" data-countdown="59" data-cin="0.5">0:59</p></div>
+  </div>
+</section>
+
+<!-- 5. Visibility -->
+<section class="scene" data-start="19.5" data-end="24.2">
+  <p class="kicker red a" data-in="0.1">Problem #4</p>
+  <h2 class="h a" data-in="0.25">Zero visibility.</h2>
+  <div style="width:100%;margin-top:30px">
+    <div class="q a" data-in="0.7" data-from="right"><b>?</b>Was it delivered?</div>
+    <div class="q a" data-in="1.2" data-from="right"><b>?</b>Did they read it?</div>
+    <div class="q a" data-in="1.7" data-from="right"><b>?</b>Who replied to this customer?</div>
+  </div>
+</section>
+
+<!-- 6. Reveal -->
+<section class="scene" data-start="24" data-end="28.7">
+  <p class="sub a" data-in="0.1" style="font-size:50px;margin-top:0;font-weight:600;color:#fff">Fix it all with 👇</p>
+  <img class="logo a" data-in="0.6" data-from="pop" src="../../public/assets/images/logo-dark.png" style="margin-top:50px">
+  <p class="sub a" data-in="1.5" style="margin-top:40px">The official <b style="color:#fff">WhatsApp Business API</b> platform for Kenya &amp; Africa 🌍</p>
+  <p class="a" data-in="2.2"><span class="chip">✓ Meta Tech Provider</span></p>
+</section>
+
+<!-- 7. Connect -->
+<section class="scene" data-start="28.5" data-end="34.2">
+  <p class="kicker a" data-in="0.1">Connect in minutes</p>
+  <h2 class="h a" data-in="0.25">Scan. Connect. <span class="grad">Done.</span></h2>
+  <div class="a" data-in="0.4" data-from="pop"><div class="qr" id="qr"><div class="scan" data-scan="1"></div></div></div>
+  <div class="steps">
+    <div class="step a" data-in="1.0" data-from="right"><span class="n">1</span>Facebook login or QR code</div>
+    <div class="step a" data-in="1.6" data-from="right"><span class="n">2</span>Keep your WhatsApp Business app</div>
+    <div class="step a" data-in="2.2" data-from="right"><span class="n">3</span>Chats &amp; contacts come with you</div>
+  </div>
+</section>
+
+<!-- 8. Team inbox -->
+<section class="scene" data-start="34" data-end="40.7">
+  <p class="kicker a" data-in="0.1">Shared team inbox</p>
+  <h2 class="h a" data-in="0.25" style="font-size:74px">Whole team. One number.<br><span class="grad">Every reply signed.</span></h2>
+  <div class="chat a" data-in="0.5" data-from="up">
+    <div class="head"><i>J</i><div>Jane Wanjiku<small>+254 711 000 001</small></div></div>
+    <div class="body">
+      <div class="b in a" data-in="1.0">Is my order ready for pickup?</div>
+      <div class="b out a" data-in="1.7">Yes! Packed and ready at our Westlands shop 🎉<span class="m"><em>Kevin</em>10:42 ✓✓</span></div>
+      <div class="b in a" data-in="2.6">Can someone deliver instead?</div>
+      <div class="b out a" data-in="3.3">Sure — our rider will bring it by 2pm 🛵<span class="m"><em>Grace</em>10:45 ✓✓</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 9. Campaigns -->
+<section class="scene" data-start="40.5" data-end="47.2">
+  <p class="kicker a" data-in="0.1">Bulk campaigns</p>
+  <h2 class="h a" data-in="0.25">Message thousands.<br><span class="grad">Personally.</span></h2>
+  <div class="camp a" data-in="0.5" data-from="up">
+    <h3>🛍️ Festive season offer</h3>
+    <div class="tpl">Hi <b>Jane</b>, enjoy 20% off everything this weekend. Show this message in store 🎁</div>
+    <div class="stat"><div class="top"><span>Sent</span><b data-count="0,12480" data-cin="1.0" data-cdur="2.8">0</b></div><div class="bar"><i data-bar="100" data-cin="1.0" data-cdur="2.8" style="background:#60a5fa"></i></div></div>
+    <div class="stat"><div class="top"><span>Delivered</span><b data-count="0,12102" data-cin="1.4" data-cdur="2.8">0</b></div><div class="bar"><i data-bar="97" data-cin="1.4" data-cdur="2.8" style="background:#25d366"></i></div></div>
+    <div class="stat"><div class="top"><span>Read</span><b data-count="0,9876" data-cin="1.8" data-cdur="2.8">0</b></div><div class="bar"><i data-bar="79" data-cin="1.8" data-cdur="2.8" style="background:#a78bfa"></i></div></div>
+  </div>
+</section>
+
+<!-- 10. OTP API -->
+<section class="scene" data-start="47" data-end="53.2">
+  <p class="kicker a" data-in="0.1">For developers</p>
+  <h2 class="h a" data-in="0.25" style="font-size:74px">OTP codes in seconds,<br><span class="grad">on WhatsApp.</span></h2>
+  <div class="code a" data-in="0.5" data-type="1" data-tin="0.8" data-tdur="2.4"></div>
+  <div class="otp-msg a" data-in="3.6" data-from="pop"><div class="ic">🔐</div><div>Your code is<b>482 915</b><small>Delivered · just now</small></div></div>
+</section>
+
+<!-- 11. Why -->
+<section class="scene" data-start="53" data-end="59.7">
+  <p class="kicker a" data-in="0.1">Why WatNexus?</p>
+  <div class="tiles">
+    <div class="tile a" data-in="0.3"><div class="ic">✅</div><h4>Official &amp; safe</h4><p>Meta Tech Provider on the official platform</p></div>
+    <div class="tile a" data-in="0.6"><div class="ic">💸</div><h4>No markup</h4><p>Meta's fees at cost, on your own account</p></div>
+    <div class="tile a" data-in="0.9"><div class="ic">📲</div><h4>Pay with M-Pesa</h4><p>Plans from KES 2,500 a month</p></div>
+    <div class="tile a" data-in="1.2"><div class="ic">👥</div><h4>Built for teams</h4><p>Admins, agents and every reply tracked</p></div>
+    <div class="tile a" data-in="1.5"><div class="ic">⚡</div><h4>Live in minutes</h4><p>No tokens or IDs to copy</p></div>
+    <div class="tile a" data-in="1.8"><div class="ic">🌍</div><h4>Kenya &amp; Africa</h4><p>KES prices, M-Pesa, African rates</p></div>
+  </div>
+</section>
+
+<!-- 12. CTA -->
+<section class="scene" data-start="59.5" data-end="66">
+  <img class="logo a" data-in="0.1" data-from="pop" src="../../public/assets/images/logo-dark.png">
+  <h2 class="h a" data-in="0.6" style="margin-top:50px">Try it <span class="grad">free for 7 days.</span></h2>
+  <p class="sub a" data-in="1.0">No payment needed. Connect your number in minutes.</p>
+  <div class="a" data-in="1.5" data-from="pop"><span class="cta-btn">wat-nexus.com</span></div>
+  <p class="bio a" data-in="2.2">✓ Official WhatsApp API &nbsp;·&nbsp; ✓ Pay with M-Pesa</p>
+</section>
+
+<script>
+const DURATION = 66;
+const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : 1 - Math.pow(1 - x, 3);
+const back = x => { if (x <= 0) return 0; if (x >= 1) return 1; const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const scenes = [...document.querySelectorAll('.scene')].map(el => ({ el, start: +el.dataset.start, end: +el.dataset.end }));
+
+const CODE = [
+  '<span class="k">POST</span> <span class="u">/api/v1/otp/generate</span>',
+  'Authorization: Bearer wn_live_••••',
+  '',
+  '{ <span class="s">"to"</span>: <span class="s">"+254711000001"</span>,',
+  '  <span class="s">"length"</span>: 6 }',
+  '',
+  '<span class="u">→ 200</span> { <span class="s">"reference"</span>: <span class="s">"8F2kQ…"</span> }',
+];
+const plain = s => s.replace(/<[^>]+>/g, '');
+
+(() => {
+  const qr = document.getElementById('qr'); let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const pad = 32, cell = (380 - pad * 2) / 21;
+  const finder = (x, y) => { for (const [ox, oy] of [[0, 0], [14, 0], [0, 14]]) { const fx = x - ox, fy = y - oy;
+      if (fx >= 0 && fx < 7 && fy >= 0 && fy < 7) return (fx === 0 || fx === 6 || fy === 0 || fy === 6) || (fx > 1 && fx < 5 && fy > 1 && fy < 5) ? 1 : 0; } return -1; };
+  for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) {
+    const f = finder(x, y), on = f === -1 ? rnd() > .52 : f === 1;
+    if (on) { const i = document.createElement('i'); Object.assign(i.style, { left: pad + x * cell + 'px', top: pad + y * cell + 'px', width: cell + .5 + 'px', height: cell + .5 + 'px' }); qr.appendChild(i); }
+  }
+})();
+
+function render(t) {
+  document.body.style.setProperty('--gx', 25 + 15 * Math.sin(t / 6) + '%');
+  document.body.style.setProperty('--gy', 22 + 8 * Math.cos(t / 8) + '%');
+  document.body.style.setProperty('--bx', 75 + 12 * Math.cos(t / 7) + '%');
+  document.body.style.setProperty('--by', 78 + 8 * Math.sin(t / 5) + '%');
+
+  for (const s of scenes) {
+    const lt = t - s.start, len = s.end - s.start;
+    if (lt < -0.01 || lt > len) { s.el.style.display = 'none'; continue; }
+    s.el.style.display = 'flex';
+    const fin = s.start === 0 ? 1 : ease(clamp(lt / 0.3)), fout = s.end >= DURATION ? 1 : 1 - ease(clamp((lt - (len - 0.3)) / 0.3));
+    s.el.style.opacity = Math.min(fin, fout);
+    s.el.style.transform = `translateY(${(1 - fin) * 30 - (1 - fout) * 30}px)`;
+
+    s.el.querySelectorAll('.a').forEach(a => {
+      const raw = clamp((lt - +a.dataset.in) / 0.5), p = ease(raw);
+      a.style.opacity = p;
+      const from = a.dataset.from || 'up';
+      a.style.transform =
+        from === 'right' ? `translateX(${(1 - p) * 90}px)` :
+        from === 'pop' ? `scale(${0.6 + 0.4 * back(raw)})` :
+        from === 'stamp' ? `translate(-50%, -50%) rotate(-12deg) scale(${1.8 - 0.8 * back(raw)})` :
+        `translateY(${(1 - p) * 50}px)`;
+    });
+    s.el.querySelectorAll('[data-count]').forEach(c => {
+      const [a, b] = c.dataset.count.split(',').map(Number);
+      const p = ease(clamp((lt - +c.dataset.cin) / +c.dataset.cdur));
+      c.textContent = Math.round(a + (b - a) * p).toLocaleString('en-US') + (p >= 1 && c.dataset.suffix ? c.dataset.suffix : '');
+    });
+    s.el.querySelectorAll('[data-bar]').forEach(c => c.style.width = (+c.dataset.bar * ease(clamp((lt - +c.dataset.cin) / +c.dataset.cdur))) + '%');
+    s.el.querySelectorAll('[data-countdown]').forEach(c => {
+      const v = Math.max(0, +c.dataset.countdown - Math.floor(Math.max(0, lt - +c.dataset.cin) * 9));
+      c.textContent = '0:' + String(v).padStart(2, '0');
+    });
+    s.el.querySelectorAll('[data-spin]').forEach(c => c.style.transform = `rotate(${lt * 300}deg)`);
+    s.el.querySelectorAll('[data-scan]').forEach(c => c.style.top = (18 + (Math.sin(lt * 2.4) * 0.5 + 0.5) * 338) + 'px');
+    s.el.querySelectorAll('[data-type]').forEach(c => {
+      const total = CODE.reduce((n, l) => n + plain(l).length + 1, 0);
+      const shown = Math.floor(total * clamp((lt - +c.dataset.tin) / +c.dataset.tdur));
+      let left = shown, html = '';
+      for (const line of CODE) {
+        const len = plain(line).length;
+        if (left >= len) { html += line + '\n'; left -= len + 1; }
+        else { html += plain(line).slice(0, Math.max(0, left)); break; }
+      }
+      c.innerHTML = html + (Math.floor(lt * 2) % 2 === 0 || shown < total ? '<span class="cursor"></span>' : '');
+    });
+  }
+}
+window.render = render; window.DURATION = DURATION;
+render(0);
+</script>
+</body>
+</html>

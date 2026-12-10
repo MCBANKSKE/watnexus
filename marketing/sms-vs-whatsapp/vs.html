@@ -1,0 +1,280 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #070d1a; --bg2: #0d1730; --ink: #f1f5f9; --muted: #94a3b8;
+    --wa: #25d366; --wadark: #065f46; --blue: #3b82f6; --blue2: #60a5fa; --red: #f43f5e; --amber: #f59e0b; --tick: #53bdeb;
+    --card: rgba(255,255,255,.07); --line: rgba(255,255,255,.13); --sms: #64748b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--bg); }
+  body { font-family: "Inter", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+  h1, h2, .display { font-family: "Inter Display", "Inter", sans-serif; letter-spacing: -0.025em; }
+
+  #bg { position: absolute; inset: 0; background:
+      radial-gradient(700px 700px at var(--gx, 20%) var(--gy, 20%), rgba(37,211,102,.20), transparent 70%),
+      radial-gradient(800px 800px at var(--bx, 80%) var(--by, 80%), rgba(59,130,246,.20), transparent 70%),
+      linear-gradient(170deg, var(--bg), var(--bg2)); }
+  #grid { position: absolute; inset: 0; opacity: .2;
+      background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+      background-size: 72px 72px; mask-image: radial-gradient(circle at 50% 45%, #000 30%, transparent 75%); }
+
+  /* Safe area for every portrait app (TikTok, Reels, Shorts, Stories, Status) */
+  .scene { position: absolute; left: 70px; right: 150px; top: 170px; bottom: 430px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; opacity: 0; }
+  .a { opacity: 0; will-change: transform, opacity; }
+
+  .kicker { font-size: 34px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--wa); }
+  .hook { font-size: 100px; font-weight: 900; line-height: 1.04; }
+  .h { font-size: 76px; font-weight: 800; line-height: 1.05; margin-top: 14px; }
+  .sub { font-size: 40px; line-height: 1.32; color: #cbd5e1; margin-top: 22px; }
+  .grad { background: linear-gradient(90deg, var(--wa), var(--blue2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hl { background: var(--sms); color: #fff; padding: 0 18px; border-radius: 16px; }
+
+  /* VS card */
+  .vs { display: grid; gap: 30px; width: 100%; margin-top: 40px; position: relative; }
+  .side { padding: 50px 40px; border-radius: 36px; display: flex; align-items: center; gap: 30px; font-size: 70px; font-weight: 900; }
+  .side.sms { background: linear-gradient(135deg, #334155, #1e293b); color: #e2e8f0; }
+  .side.wa { background: linear-gradient(135deg, #16a34a, #065f46); }
+  .side .ic { width: 120px; height: 120px; border-radius: 30px; background: rgba(255,255,255,.14); display: grid; place-items: center; font-size: 64px; }
+  .vsbadge { position: absolute; left: 50%; top: 50%; width: 150px; height: 150px; border-radius: 50%; background: var(--amber); color: #111827; display: grid; place-items: center; font-size: 60px; font-weight: 900; box-shadow: 0 0 0 12px rgba(7,13,26,.9), 0 20px 60px rgba(245,158,11,.5); }
+
+  /* Round layout */
+  .round { font-size: 30px; font-weight: 800; letter-spacing: .16em; color: var(--amber); text-transform: uppercase; }
+  .panel { width: 100%; border-radius: 30px; padding: 28px 30px; text-align: left; position: relative; margin-top: 26px; }
+  .panel.sms { background: rgba(100,116,139,.16); border: 2px solid rgba(148,163,184,.25); }
+  .panel.wa { background: rgba(37,211,102,.10); border: 2px solid rgba(37,211,102,.45); }
+  .panel .tag { font-size: 24px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; display: flex; align-items: center; gap: 12px; }
+  .panel.sms .tag { color: #cbd5e1; } .panel.wa .tag { color: var(--wa); }
+  .panel .mock { margin-top: 18px; }
+  .verdict { margin-top: 18px; font-size: 32px; font-weight: 800; display: flex; gap: 14px; align-items: center; }
+  .verdict.no { color: #fb7185; } .verdict.yes { color: #4ade80; }
+
+  .bub { display: inline-block; max-width: 92%; padding: 16px 22px; border-radius: 22px; font-size: 29px; line-height: 1.35; }
+  .bub.sms { background: #334155; color: #e2e8f0; border-bottom-left-radius: 6px; font-family: "DejaVu Sans", sans-serif; }
+  .bub.wa { background: var(--wadark); border-bottom-right-radius: 6px; }
+  .bub .m { display: block; font-size: 20px; margin-top: 6px; text-align: right; color: #a7f3d0; }
+  .bub .m.grey { color: #94a3b8; }
+  .ticks { color: var(--tick); font-weight: 800; letter-spacing: -3px; }
+  .media { height: 150px; border-radius: 16px; background: linear-gradient(135deg, #f59e0b, #ef4444); display: grid; place-items: center; font-size: 70px; margin-bottom: 12px; }
+  .pdf { display: flex; gap: 14px; align-items: center; background: rgba(0,0,0,.25); padding: 12px 16px; border-radius: 14px; font-size: 24px; margin-bottom: 10px; }
+  .pdf b { background: #ef4444; color: #fff; font-size: 18px; padding: 6px 8px; border-radius: 6px; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .btns span { text-align: center; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.1); color: var(--tick); font-size: 24px; font-weight: 700; }
+
+  .sender { display: flex; gap: 18px; align-items: center; }
+  .sender .av { width: 80px; height: 80px; border-radius: 50%; display: grid; place-items: center; font-size: 40px; font-weight: 800; flex: none; }
+  .sender .n { font-size: 32px; font-weight: 800; } .sender small { display: block; font-size: 22px; color: var(--muted); font-weight: 500; margin-top: 4px; }
+
+  .meter { height: 18px; border-radius: 9px; background: rgba(255,255,255,.1); overflow: hidden; margin-top: 12px; }
+  .meter i { display: block; height: 100%; border-radius: 9px; }
+  .count { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+  .score { display: flex; align-items: center; justify-content: center; gap: 40px; margin-top: 50px; }
+  .score .box { width: 300px; padding: 40px 20px; border-radius: 36px; text-align: center; }
+  .score .box.sms { background: rgba(100,116,139,.2); } .score .box.wa { background: linear-gradient(160deg, #16a34a, #065f46); box-shadow: 0 30px 90px rgba(37,211,102,.35); }
+  .score .box b { display: block; font-size: 170px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+  .score .box span { font-size: 36px; font-weight: 800; }
+  .score .dash { font-size: 100px; font-weight: 900; color: var(--muted); }
+
+  .logo { width: 100%; }
+  .list { width: 100%; margin-top: 40px; text-align: left; }
+  .li { display: flex; gap: 22px; align-items: center; font-size: 36px; font-weight: 600; padding: 22px 26px; border-radius: 24px; background: var(--card); border: 1px solid var(--line); margin-bottom: 16px; }
+  .li .ic { font-size: 44px; }
+  .chip { display: inline-block; padding: 14px 26px; border-radius: 999px; background: rgba(37,211,102,.12); border: 1px solid rgba(37,211,102,.35); color: #bbf7d0; font-size: 28px; font-weight: 600; margin-top: 34px; }
+  .cta-btn { display: inline-block; margin-top: 46px; padding: 30px 60px; border-radius: 999px; background: linear-gradient(90deg, var(--wa), #16a34a); color: #052e16; font-size: 50px; font-weight: 800; box-shadow: 0 20px 80px rgba(37,211,102,.45); }
+</style>
+</head>
+<body>
+<div id="bg"></div><div id="grid"></div>
+
+<!-- Hook: fully visible on the first frame (used as the preview) -->
+<section class="scene" data-start="0" data-end="3.5">
+  <p class="hook a" data-in="-1">Still sending</p>
+  <p class="hook a" data-in="-1"><span class="hl">SMS</span> to your</p>
+  <p class="hook a" data-in="-1">customers? 📩</p>
+  <p class="sub a" data-in="0.9" style="font-size:46px;margin-top:46px">Here's what you're missing 👇</p>
+</section>
+
+<!-- VS -->
+<section class="scene" data-start="3.4" data-end="7.1">
+  <p class="kicker a" data-in="0.1">The showdown</p>
+  <h2 class="h a" data-in="0.25">7 rounds. One winner.</h2>
+  <div class="vs">
+    <div class="side sms a" data-in="0.5" data-from="left"><span class="ic">💬</span>SMS</div>
+    <div class="side wa a" data-in="0.8" data-from="right"><span class="ic">🟢</span>WhatsApp</div>
+    <div class="vsbadge a" data-in="1.3" data-from="center-pop">VS</div>
+  </div>
+</section>
+
+<!-- Round 1: read receipts -->
+<section class="scene" data-start="6.9" data-end="12.3">
+  <p class="round a" data-in="0.05">Round 1</p>
+  <h2 class="h a" data-in="0.15">Did they read it?</h2>
+  <div class="panel sms a" data-in="0.45" data-from="left"><p class="tag">💬 SMS</p>
+    <div class="mock"><span class="bub sms">Your order #1043 is ready for pickup.<span class="m grey">Sent</span></span></div>
+    <p class="verdict no a" data-in="1.6">✕ No idea if they saw it</p></div>
+  <div class="panel wa a" data-in="0.8" data-from="right"><p class="tag">🟢 WhatsApp</p>
+    <div class="mock" style="text-align:right"><span class="bub wa" style="text-align:left">Your order #1043 is ready for pickup 🎉<span class="m">10:42 <span class="ticks">✓✓</span> Read</span></span></div>
+    <p class="verdict yes a" data-in="2.2">✓ Delivered &amp; read receipts</p></div>
+</section>
+
+<!-- Round 2: rich media -->
+<section class="scene" data-start="12.1" data-end="17.5">
+  <p class="round a" data-in="0.05">Round 2</p>
+  <h2 class="h a" data-in="0.15">Show, don't just tell.</h2>
+  <div class="panel sms a" data-in="0.45" data-from="left"><p class="tag">💬 SMS</p>
+    <div class="mock"><span class="bub sms">Ur ordr #1043 rdy. Pick up b4 6pm. Rcpt: KES 4500. Info call 07..</span></div>
+    <p class="verdict no a" data-in="1.6">✕ Plain text only</p></div>
+  <div class="panel wa a" data-in="0.8" data-from="right"><p class="tag">🟢 WhatsApp</p>
+    <div class="mock" style="text-align:right"><div class="bub wa" style="text-align:left;width:620px">
+      <div class="media">📦</div>
+      <div class="pdf"><b>PDF</b>Receipt-1043.pdf</div>
+      Your order is packed and ready!
+      <div class="btns"><span>Track order</span><span>Talk to us</span></div>
+    </div></div>
+    <p class="verdict yes a" data-in="2.2">✓ Photos, PDFs, videos &amp; buttons</p></div>
+</section>
+
+<!-- Round 3: trust -->
+<section class="scene" data-start="17.3" data-end="22.7">
+  <p class="round a" data-in="0.05">Round 3</p>
+  <h2 class="h a" data-in="0.15">Who's texting me?</h2>
+  <div class="panel sms a" data-in="0.45" data-from="left"><p class="tag">💬 SMS</p>
+    <div class="mock sender"><span class="av" style="background:#475569">?</span><div><span class="n">MAMAMBOGA</span><small>Just a sender name</small></div></div>
+    <p class="verdict no a" data-in="1.6">✕ Easy to fake, hard to trust</p></div>
+  <div class="panel wa a" data-in="0.8" data-from="right"><p class="tag">🟢 WhatsApp</p>
+    <div class="mock sender"><span class="av" style="background:linear-gradient(135deg,#25d366,#3b82f6)">🛒</span><div><span class="n">Mama Mboga Groceries</span><small>Business account · Westlands, Nairobi · mamamboga.co.ke</small></div></div>
+    <p class="verdict yes a" data-in="2.2">✓ Business profile with logo &amp; details</p></div>
+</section>
+
+<!-- Round 4: length -->
+<section class="scene" data-start="22.5" data-end="27.9">
+  <p class="round a" data-in="0.05">Round 4</p>
+  <h2 class="h a" data-in="0.15">Room to say it.</h2>
+  <div class="panel sms a" data-in="0.45" data-from="left"><p class="tag">💬 SMS</p>
+    <div class="mock"><p class="count"><span data-count="0,160" data-cin="0.8" data-cdur="1.2">0</span> / 160 characters</p><div class="meter"><i data-bar="100" data-cin="0.8" data-cdur="1.2" style="background:#fb7185"></i></div></div>
+    <p class="verdict no a" data-in="1.6">✕ Go over? Pay for another SMS</p></div>
+  <div class="panel wa a" data-in="0.8" data-from="right"><p class="tag">🟢 WhatsApp</p>
+    <div class="mock"><p class="count"><span data-count="0,1024" data-cin="1.2" data-cdur="1.6">0</span> characters per message</p><div class="meter"><i data-bar="100" data-cin="1.2" data-cdur="1.6" style="background:#25d366"></i></div>
+      <p style="font-size:28px;margin-top:14px;color:#d1fae5"><b>Bold</b>, <i>italics</i>, emoji 🎉 and links</p></div>
+    <p class="verdict yes a" data-in="2.4">✓ Say it all in one message</p></div>
+</section>
+
+<!-- Round 5: two-way -->
+<section class="scene" data-start="27.7" data-end="33.1">
+  <p class="round a" data-in="0.05">Round 5</p>
+  <h2 class="h a" data-in="0.15">Can they reply?</h2>
+  <div class="panel sms a" data-in="0.45" data-from="left"><p class="tag">💬 SMS</p>
+    <div class="mock"><span class="bub sms">Reply STOP to opt out.</span></div>
+    <p class="verdict no a" data-in="1.6">✕ Mostly one-way blasts</p></div>
+  <div class="panel wa a" data-in="0.8" data-from="right"><p class="tag">🟢 WhatsApp</p>
+    <div class="mock">
+      <span class="bub sms" style="font-family:Inter">Can you deliver to Kilimani? 🙏</span>
+      <div style="text-align:right;margin-top:12px"><span class="bub wa a" data-in="1.5" style="text-align:left">Yes! Our rider will be there by 2pm 🛵<span class="m"><b style="background:#6ee7b7;color:#052e16;padding:1px 10px;border-radius:8px;margin-right:8px">Grace</b>10:45 <span class="ticks">✓✓</span></span></span></div>
+    </div>
+    <p class="verdict yes a" data-in="2.3">✓ Real chats in your team inbox</p></div>
+</section>
+
+<!-- Round 6: cost of replies -->
+<section class="scene" data-start="32.9" data-end="38.3">
+  <p class="round a" data-in="0.05">Round 6</p>
+  <h2 class="h a" data-in="0.15">What do replies cost?</h2>
+  <div class="panel sms a" data-in="0.45" data-from="left"><p class="tag">💬 SMS</p>
+    <div class="mock"><p style="font-size:34px;font-weight:700">Every message: 💸 💸 💸</p></div>
+    <p class="verdict no a" data-in="1.6">✕ You pay for each one</p></div>
+  <div class="panel wa a" data-in="0.8" data-from="right"><p class="tag">🟢 WhatsApp</p>
+    <div class="mock"><p style="font-size:34px;font-weight:700">Replies within 24 h of the customer's message: <span style="color:#4ade80">FREE</span></p></div>
+    <p class="verdict yes a" data-in="2.2">✓ Customer service costs nothing</p></div>
+</section>
+
+<!-- Round 7: OTP -->
+<section class="scene" data-start="38.1" data-end="43.5">
+  <p class="round a" data-in="0.05">Round 7</p>
+  <h2 class="h a" data-in="0.15">Login codes.</h2>
+  <div class="panel sms a" data-in="0.45" data-from="left"><p class="tag">💬 SMS</p>
+    <div class="mock"><span class="bub sms">Your code is 482915</span><p style="font-size:26px;color:#94a3b8;margin-top:10px">Customer: “still waiting…” ⏳</p></div>
+    <p class="verdict no a" data-in="1.6">✕ Late codes, lost sign-ups</p></div>
+  <div class="panel wa a" data-in="0.8" data-from="right"><p class="tag">🟢 WhatsApp</p>
+    <div class="mock" style="text-align:right"><div class="bub wa" style="text-align:left;width:600px"><b style="font-size:40px;letter-spacing:.1em">482 915</b> is your verification code.
+      <div class="btns" style="grid-template-columns:1fr"><span>⧉ Copy code</span></div></div></div>
+    <p class="verdict yes a" data-in="2.2">✓ Arrives in seconds, one-tap copy</p></div>
+</section>
+
+<!-- Scoreboard -->
+<section class="scene" data-start="43.3" data-end="48.5">
+  <p class="kicker a" data-in="0.1">Final score</p>
+  <div class="score">
+    <div class="box sms a" data-in="0.3" data-from="left"><b>0</b><span>SMS</span></div>
+    <span class="dash a" data-in="0.4">–</span>
+    <div class="box wa a" data-in="0.5" data-from="right"><b data-count="0,7" data-cin="0.8" data-cdur="1.4">0</b><span>WhatsApp</span></div>
+  </div>
+  <p class="sub a" data-in="2.0" style="font-size:46px;color:#fff;font-weight:700">And your customers are already on it.</p>
+</section>
+
+<!-- Switch with WatNexus -->
+<section class="scene" data-start="48.3" data-end="54.2">
+  <p class="sub a" data-in="0.05" style="margin-top:0;font-size:46px;color:#fff;font-weight:700">Switch in minutes with</p>
+  <img class="logo a" data-in="0.3" data-from="pop" src="../../public/assets/images/logo-dark.png" style="margin-top:30px">
+  <div class="list">
+    <div class="li a" data-in="0.9" data-from="right"><span class="ic">✅</span>Official WhatsApp Business API</div>
+    <div class="li a" data-in="1.3" data-from="right"><span class="ic">📱</span>Keep your WhatsApp Business app</div>
+    <div class="li a" data-in="1.7" data-from="right"><span class="ic">👥</span>Team inbox, campaigns &amp; OTP API</div>
+    <div class="li a" data-in="2.1" data-from="right"><span class="ic">📲</span>Pay with M-Pesa from KES 2,500</div>
+  </div>
+</section>
+
+<!-- CTA -->
+<section class="scene" data-start="54" data-end="60">
+  <h2 class="h a" data-in="0.1" style="font-size:96px">Ditch the SMS.<br><span class="grad">Go WhatsApp.</span></h2>
+  <p class="sub a" data-in="0.6">Try WatNexus free for 7 days. No payment needed.</p>
+  <div class="a" data-in="1.1" data-from="pop"><span class="cta-btn">wat-nexus.com</span></div>
+  <p class="a" data-in="1.7"><span class="chip">✓ Official WhatsApp API · ✓ Pay with M-Pesa</span></p>
+</section>
+
+<script>
+const DURATION = 60;
+const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : 1 - Math.pow(1 - x, 3);
+const back = x => { if (x <= 0) return 0; if (x >= 1) return 1; const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const scenes = [...document.querySelectorAll('.scene')].map(el => ({ el, start: +el.dataset.start, end: +el.dataset.end }));
+
+function render(t) {
+  document.body.style.setProperty('--gx', 25 + 15 * Math.sin(t / 6) + '%');
+  document.body.style.setProperty('--gy', 22 + 8 * Math.cos(t / 8) + '%');
+  document.body.style.setProperty('--bx', 75 + 12 * Math.cos(t / 7) + '%');
+  document.body.style.setProperty('--by', 78 + 8 * Math.sin(t / 5) + '%');
+
+  for (const s of scenes) {
+    const lt = t - s.start, len = s.end - s.start;
+    if (lt < -0.01 || lt > len) { s.el.style.display = 'none'; continue; }
+    s.el.style.display = 'flex';
+    const fin = s.start === 0 ? 1 : ease(clamp(lt / 0.25)), fout = s.end >= DURATION ? 1 : 1 - ease(clamp((lt - (len - 0.25)) / 0.25));
+    s.el.style.opacity = Math.min(fin, fout);
+    s.el.style.transform = `translateY(${(1 - fin) * 30 - (1 - fout) * 30}px)`;
+
+    s.el.querySelectorAll('.a').forEach(a => {
+      const raw = clamp((lt - +a.dataset.in) / 0.45), p = ease(raw);
+      a.style.opacity = p;
+      const from = a.dataset.from || 'up';
+      a.style.transform =
+        from === 'right' ? `translateX(${(1 - p) * 110}px)` :
+        from === 'left' ? `translateX(${-(1 - p) * 110}px)` :
+        from === 'pop' ? `scale(${0.6 + 0.4 * back(raw)})` :
+        from === 'center-pop' ? `translate(-50%, -50%) scale(${0.3 + 0.7 * back(raw)}) rotate(${(1 - p) * -30}deg)` :
+        `translateY(${(1 - p) * 40}px)`;
+    });
+    s.el.querySelectorAll('[data-count]').forEach(c => {
+      const [a, b] = c.dataset.count.split(',').map(Number);
+      const p = ease(clamp((lt - +c.dataset.cin) / +c.dataset.cdur));
+      c.textContent = Math.round(a + (b - a) * p).toLocaleString('en-US');
+    });
+    s.el.querySelectorAll('[data-bar]').forEach(c => c.style.width = (+c.dataset.bar * ease(clamp((lt - +c.dataset.cin) / +c.dataset.cdur))) + '%');
+  }
+}
+window.render = render; window.DURATION = DURATION;
+render(0);
+</script>
+</body>
+</html>

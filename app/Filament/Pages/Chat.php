@@ -265,6 +265,18 @@ class Chat extends Page
      * Has this customer ever written to us? (If not, WhatsApp requires a
      * template to open the conversation.)
      */
+    /**
+     * QR-linked numbers (WhatsApp Business app + WatNexus): the phone app can
+     * still message customers outside the 24-hour window.
+     */
+    #[Computed]
+    public function onBusinessApp(): bool
+    {
+        $number = $this->selectedConversation?->whatsappPhoneNumber;
+
+        return $number !== null && \App\Services\WhatsApp\Coexistence\CoexistenceSyncService::isCoexistence($number);
+    }
+
     #[Computed]
     public function customerHasWritten(): bool
     {
