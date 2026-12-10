@@ -11,6 +11,8 @@ use App\Models\Contact;
 use App\Models\MessageTemplate;
 use App\Models\WhatsAppPhoneNumber;
 use App\Filament\Resources\Contacts\ContactResource;
+use App\Support\MetaBilling;
+use Filament\Notifications\Notification;
 use Filament\Widgets\Widget;
 
 /**
@@ -33,6 +35,16 @@ class GettingStartedWidget extends Widget
                 'done' => WhatsAppPhoneNumber::query()->where('status', 'connected')->exists(),
                 'url' => route('whatsapp.connect'),
                 'action' => 'Connect WhatsApp',
+            ],
+            [
+                'key' => 'payment',
+                'title' => 'Add a payment method in WhatsApp Manager',
+                'description' => 'Meta bills your WhatsApp account directly for campaigns and OTPs. Without a card they fail; replies still work.',
+                'done' => MetaBilling::paymentMethodLikelyAdded(),
+                'url' => config('whatsapp_pricing.billing_url'),
+                'external' => true,
+                'action' => 'Open Meta billing',
+                'help' => route('docs.show', 'whatsapp-costs'),
             ],
             [
                 'title' => 'Get a message template approved',
@@ -65,8 +77,17 @@ class GettingStartedWidget extends Widget
         ];
 
         return [
+            'paymentProblems' => MetaBilling::recentPaymentFailures(),
+            'billingUrl' => config('whatsapp_pricing.billing_url'),
             'steps' => $steps,
             'completed' => collect($steps)->where('done', true)->count(),
         ];
+    }
+
+    public function confirmPaymentMethod(): void
+    {
+        MetaBilling::confirmPaymentMethod();
+
+        Notification::make()->title('Thanks! Payment method marked as added')->success()->send();
     }
 }

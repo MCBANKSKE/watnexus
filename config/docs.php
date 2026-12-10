@@ -9,6 +9,7 @@ return [
     'Getting started' => [
         'introduction' => ['title' => 'Introduction', 'description' => 'What WatNexus does and the key ideas.', 'file' => 'resources/docs/introduction.md'],
         'getting-started' => ['title' => 'Create your account', 'description' => 'Register, set up your company and find your way around.', 'file' => 'resources/docs/getting-started.md'],
+        'whatsapp-costs' => ['title' => 'WhatsApp costs & billing', 'description' => 'Who pays Meta, what is free and how to add a payment method.', 'file' => 'resources/docs/whatsapp-costs.md', 'keywords' => 'price pricing payment card billing 131042 meta fees'],
     ],
     'WhatsApp setup' => [
         'connect-whatsapp' => ['title' => 'Connect WhatsApp', 'description' => 'Link a new number or your WhatsApp Business app.', 'file' => 'resources/docs/connect-whatsapp.md', 'keywords' => 'facebook qr embedded signup coexistence'],

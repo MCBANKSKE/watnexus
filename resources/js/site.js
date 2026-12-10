@@ -165,3 +165,21 @@ document.querySelectorAll('[data-dropzone]').forEach((zone) => {
     ['dragenter', 'dragover'].forEach((e) => zone.addEventListener(e, () => zone.classList.add('is-dragging')));
     ['dragleave', 'drop'].forEach((e) => zone.addEventListener(e, () => zone.classList.remove('is-dragging')));
 });
+
+// ---------- WhatsApp cost calculator ----------
+document.querySelectorAll('[data-cost-calc]').forEach((calc) => {
+    const kes = parseFloat(calc.dataset.kes || '0');
+    const inputs = calc.querySelectorAll('input[data-rate]');
+    const usdOut = calc.querySelector('[data-total-usd]');
+    const kesOut = calc.querySelector('[data-total-kes]');
+    const update = () => {
+        let total = 0;
+        inputs.forEach((input) => {
+            total += Math.max(0, parseFloat(input.value) || 0) * parseFloat(input.dataset.rate || '0');
+        });
+        usdOut.textContent = '$' + total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (kesOut) kesOut.textContent = '≈ KES ' + Math.round(total * kes).toLocaleString('en-US');
+    };
+    inputs.forEach((input) => input.addEventListener('input', update));
+    update();
+});

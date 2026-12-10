@@ -26,6 +26,8 @@ Route::get('/docs/{page}', [\App\Http\Controllers\DocsController::class, 'show']
     ->where('page', '[a-z0-9-]+')
     ->name('docs.show');
 
+Route::view('/whatsapp-pricing', 'whatsapp-pricing')->name('whatsapp-pricing');
+
 Route::get('/contact', function () {
     return view('contact');
 })->name('contact');

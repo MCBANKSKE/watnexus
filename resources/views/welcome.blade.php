@@ -395,7 +395,7 @@ curl -X POST {{ url('/api/v1/otp/verify') }} \
                     <div><b>Per message</b><span>Marketing, utility and authentication templates, priced by Meta per country</span></div>
                     <div><b>Your card</b><span>Meta bills your WhatsApp Business account directly. WatNexus never adds a markup</span></div>
                 </div>
-                <a href="https://developers.facebook.com/docs/whatsapp/pricing" target="_blank" rel="noopener">See Meta's rates by country →</a>
+                <a href="{{ route('whatsapp-pricing') }}">See current rates, what's free and a cost calculator →</a>
             </div>
         </div>
     </section>
