@@ -150,7 +150,7 @@ class SuperAdminPanelProvider extends PanelProvider
             ->sidebarFullyCollapsibleOnDesktop()
             ->brandLogo(asset('assets/images/logo.png'))
             ->brandLogoHeight('3.5rem')
-            ->favicon(asset('assets/images/favicon.png'))
+            ->favicon(asset('favicon-32x32.png'))
             ->userMenu(position: UserMenuPosition::Sidebar)
             ->sidebarWidth('full');
     }

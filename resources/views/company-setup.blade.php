@@ -1,6 +1,7 @@
 @extends('layouts.site')
 
 @section('title', 'Set up your company — WatNexus')
+@section('robots', 'noindex, nofollow')
 
 @php
     $text = function (string $name, string $label, string $placeholder = "", bool $required = false, string $type = "text", string $span = "") {

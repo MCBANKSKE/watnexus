@@ -1,6 +1,7 @@
 @extends('layouts.site')
 
 @section('title', 'Connect WhatsApp — WatNexus')
+@section('robots', 'noindex, nofollow')
 
 @section('content')
     <section class="page-hero">
