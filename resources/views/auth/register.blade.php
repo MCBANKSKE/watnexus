@@ -1,7 +1,8 @@
 @extends('layouts.site')
 
-@section('title', 'Create your account — WatNexus')
+@section('title', 'Start your free trial — WhatsApp Business API | WatNexus')
 @section('description', 'Create a free WatNexus account and connect your WhatsApp Business number in minutes. Bulk campaigns, OTP API and a shared team inbox.')
+@section('keywords', 'WhatsApp Business API free trial, sign up WhatsApp Business API, WhatsApp API account Kenya, bulk WhatsApp free trial')
 
 @section('content')
 <section class="auth-shell">

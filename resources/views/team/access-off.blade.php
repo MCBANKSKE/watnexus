@@ -1,6 +1,7 @@
 @extends('layouts.site')
 
 @section('title', 'Access turned off — WatNexus')
+@section('robots', 'noindex, nofollow')
 
 @section('content')
 <section class="auth-shell">

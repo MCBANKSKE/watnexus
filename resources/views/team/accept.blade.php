@@ -1,6 +1,7 @@
 @extends('layouts.site')
 
 @section('title', 'Join your team — WatNexus')
+@section('robots', 'noindex, nofollow')
 @section('description', 'Accept your invitation to WatNexus.')
 
 @section('content')

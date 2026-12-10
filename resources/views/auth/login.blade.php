@@ -2,6 +2,7 @@
 
 @section('title', 'Log in — WatNexus')
 @section('description', 'Log in to WatNexus to manage your WhatsApp Business numbers, campaigns, templates and customer chats.')
+@section('keywords', 'WatNexus login, WhatsApp Business dashboard login, WhatsApp team inbox login')
 
 @section('content')
 <section class="auth-shell">

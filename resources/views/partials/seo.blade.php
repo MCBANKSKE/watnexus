@@ -5,57 +5,95 @@
     $path = trim(request()->path(), '/');
     $canonical = $base.($path === '' ? '/' : '/'.$path);
 
-    $siteName = 'WatNexus';
+    $siteName = config('seo.site_name', 'WatNexus');
     // Inline @section values arrive HTML-escaped; decode so they are escaped exactly once below.
     $section = fn (string $name, string $default) => trim(html_entity_decode($__env->yieldContent($name, $default), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-    $title = $section('title', $siteName.' — WhatsApp Business messaging, OTP & bulk campaigns');
-    $description = $section('description', 'Connect your WhatsApp Business number in minutes, send personalised bulk campaigns and deliver OTP codes and notifications from your own systems with one API.');
-    $robots = $section('robots', 'index, follow, max-image-preview:large');
+    $title = $section('title', config('seo.default_title'));
+    $description = $section('description', config('seo.default_description'));
+    $robots = $section('robots', 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
+    $indexable = ! str_contains($robots, 'noindex');
     $ogType = $section('og_type', 'website');
     $image = $section('og_image', $base.'/assets/images/social/og-image.jpg');
-    $imageAlt = $siteName.' — WhatsApp Business messaging, OTP API and bulk campaigns';
+    $imageAlt = $siteName.' — WhatsApp Business API for bulk messaging, OTP and team inbox';
     $fbAppId = config('services.whatsapp.app_id');
+    $locale = config('seo.locale', 'en_KE');
 
-    $jsonLd = [
-        '@context' => 'https://schema.org',
-        '@graph' => array_values(array_filter([
-            [
-                '@type' => 'Organization',
-                '@id' => $base.'/#organization',
-                'name' => $siteName,
-                'url' => $base.'/',
-                'logo' => $base.'/android-chrome-512x512.png',
-                'email' => config('app.support_email') ?: null,
-            ],
-            [
-                '@type' => 'WebSite',
-                '@id' => $base.'/#website',
-                'name' => $siteName,
-                'url' => $base.'/',
-                'publisher' => ['@id' => $base.'/#organization'],
-            ],
-            $path === '' ? [
-                '@type' => 'SoftwareApplication',
-                'name' => $siteName,
-                'url' => $base.'/',
-                'applicationCategory' => 'BusinessApplication',
-                'operatingSystem' => 'Web',
-                'description' => $description,
-                'image' => $image,
-                'publisher' => ['@id' => $base.'/#organization'],
-            ] : null,
-        ])),
+    // Page keywords first, then the site-wide ones; no duplicates.
+    $keywords = collect(preg_split('/\s*,\s*/', $section('keywords', '')))
+        ->merge(config('seo.keywords', []))
+        ->map(fn ($k) => trim((string) $k))->filter()
+        ->unique(fn ($k) => mb_strtolower($k))
+        ->take(25)->implode(', ');
+
+    $organization = array_filter([
+        '@type' => 'Organization',
+        '@id' => $base.'/#organization',
+        'name' => $siteName,
+        'url' => $base.'/',
+        'logo' => ['@type' => 'ImageObject', 'url' => $base.'/android-chrome-512x512.png', 'width' => 512, 'height' => 512],
+        'description' => config('seo.default_description'),
+        'email' => config('app.support_email') ?: null,
+        'areaServed' => collect(config('seo.area_served', []))->map(fn ($c) => ['@type' => 'Country', 'name' => $c])->all() ?: null,
+        'sameAs' => config('seo.same_as') ?: null,
+        'contactPoint' => config('app.support_email') ? [
+            '@type' => 'ContactPoint',
+            'contactType' => 'customer support',
+            'email' => config('app.support_email'),
+            'availableLanguage' => ['English'],
+        ] : null,
+    ]);
+
+    $graph = [
+        $organization,
+        [
+            '@type' => 'WebSite',
+            '@id' => $base.'/#website',
+            'name' => $siteName,
+            'url' => $base.'/',
+            'inLanguage' => config('seo.language', 'en'),
+            'publisher' => ['@id' => $base.'/#organization'],
+        ],
+        [
+            '@type' => 'WebPage',
+            '@id' => $canonical.'#webpage',
+            'url' => $canonical,
+            'name' => $title,
+            'description' => $description,
+            'inLanguage' => config('seo.language', 'en'),
+            'isPartOf' => ['@id' => $base.'/#website'],
+            'primaryImageOfPage' => ['@type' => 'ImageObject', 'url' => $image],
+        ],
     ];
+
+    // Pages add their own nodes (FAQPage, Product offers, BreadcrumbList, ...)
+    // with @push('schema') — each push is one JSON-encoded node.
+    foreach (array_filter(array_map('trim', explode("\n", $__env->yieldPushContent('schema')))) as $node) {
+        $decoded = json_decode(html_entity_decode($node, ENT_QUOTES | ENT_HTML5, 'UTF-8'), true);
+        if (is_array($decoded)) {
+            $graph[] = $decoded;
+        }
+    }
+
+    $jsonLd = ['@context' => 'https://schema.org', '@graph' => $graph];
 @endphp
     <title>{{ $title }}</title>
     <meta name="description" content="{{ $description }}">
+    @if ($keywords !== '')
+    <meta name="keywords" content="{{ $keywords }}">
+    @endif
     <meta name="robots" content="{{ $robots }}">
+    <meta name="author" content="{{ $siteName }}">
+    <meta name="format-detection" content="telephone=no">
+    @if ($indexable)
     <link rel="canonical" href="{{ $canonical }}">
+    <link rel="alternate" hreflang="{{ config('seo.language', 'en') }}" href="{{ $canonical }}">
+    <link rel="alternate" hreflang="x-default" href="{{ $canonical }}">
+    @endif
 
     {{-- Open Graph: WhatsApp, Facebook, LinkedIn, Telegram, Slack --}}
     <meta property="og:type" content="{{ $ogType }}">
     <meta property="og:site_name" content="{{ $siteName }}">
-    <meta property="og:locale" content="en_US">
+    <meta property="og:locale" content="{{ $locale }}">
     <meta property="og:url" content="{{ $canonical }}">
     <meta property="og:title" content="{{ $title }}">
     <meta property="og:description" content="{{ $description }}">
