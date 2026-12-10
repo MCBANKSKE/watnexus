@@ -601,3 +601,59 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
     .compare td.is-us { border-radius: 10px; margin: 0 10px 12px 0; padding-top: 8px; }
     .compare td.is-us::before { color: var(--brand-strong); }
 }
+
+/* ---------- WhatsApp pricing page ---------- */
+.hero--page { padding: 64px 0 24px; text-align: center; }
+.hero--page p.lead { margin: 0 auto; max-width: 44rem; }
+.hero--page h1 { max-width: 16ch; margin-left: auto; margin-right: auto; }
+.section--tight { padding: 32px 0 80px; }
+.narrow { max-width: 780px; }
+.pay-split { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 960px; margin: 0 auto; }
+.pay-split .card { display: flex; flex-direction: column; gap: 10px; }
+.pay-split .card h3 { margin: 0; }
+.pay-split__tag { align-self: flex-start; padding: 4px 12px; border-radius: 999px; font-size: .78rem; font-weight: 700; background: color-mix(in srgb, var(--brand) 18%, transparent); color: var(--brand-strong); }
+.pay-split__tag--meta { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+.usecases--3 { grid-template-columns: repeat(3, 1fr); }
+.rate-table { max-width: 960px; margin: 0 auto 20px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg-elevated); box-shadow: var(--shadow); overflow: hidden; }
+.rate-table__head { padding: 20px 22px 6px; }
+.rate-table__head h3 { margin: 0; font-family: var(--font-display); }
+.rate-table__head p { margin: 4px 0 0; color: var(--text-muted); font-size: .9rem; }
+.rate-table table { width: 100%; border-collapse: collapse; }
+.rate-table th, .rate-table td { padding: 14px 22px; text-align: left; border-top: 1px solid var(--border); }
+.rate-table thead th { border-top: 0; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-faint); }
+.rate-table td { color: var(--text-muted); font-size: .94rem; }
+.rate-table td b { color: var(--text); font-size: 1.05rem; }
+.rate-note { max-width: 960px; margin: 16px auto 0; color: var(--text-muted); font-size: .88rem; text-align: center; }
+.rate-note a { color: var(--brand-strong); font-weight: 600; }
+.calc { max-width: 960px; margin: 0 auto; display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; }
+.calc__inputs { display: grid; gap: 14px; padding: 24px; border-radius: var(--radius); background: var(--bg-elevated); border: 1px solid var(--border); }
+.calc__inputs label { display: grid; gap: 6px; font-weight: 600; }
+.calc__inputs small { color: var(--text-faint); font-weight: 500; margin-left: 6px; }
+.calc__inputs input { font: inherit; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+.calc__inputs input:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+.calc__result { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 28px; border-radius: var(--radius); color: #e9fff3; background: linear-gradient(140deg, #0a8f4f, #064e2c); }
+.calc__result small { text-transform: uppercase; letter-spacing: .08em; font-weight: 700; font-size: .75rem; opacity: .8; }
+.calc__result b { font-family: var(--font-display); font-size: clamp(2.2rem, 5vw, 3rem); letter-spacing: -.03em; color: #fff; }
+.calc__result span { font-weight: 700; color: #b9ffd6; }
+.calc__result p { margin: 8px 0 0; color: #c3f1d7; font-size: .9rem; }
+.howto { counter-reset: howto; list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.howto li { counter-increment: howto; position: relative; padding: 18px 20px 18px 64px; border-radius: 14px; background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-muted); }
+.howto li::before { content: counter(howto); position: absolute; left: 18px; top: 16px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #05301b; font-weight: 800; }
+.howto b { color: var(--text); display: block; margin-bottom: 2px; }
+.howto a { color: var(--brand-strong); font-weight: 600; }
+.pricing-guide-link { display: block; text-align: center; margin-top: 18px; color: var(--brand-strong); font-weight: 600; text-decoration: none; }
+
+@media (max-width: 900px) {
+    .pay-split, .calc, .usecases--3 { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+    .rate-table thead { display: none; }
+    .rate-table tbody tr { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--border); padding: 12px 16px; gap: 4px 10px; }
+    .rate-table tbody th { grid-column: 1 / -1; border: 0; padding: 0; }
+    .rate-table tbody td { border: 0; padding: 0; font-size: .85rem; }
+    .rate-table tbody td:nth-of-type(1) { grid-column: 1 / -1; margin-bottom: 4px; }
+    .rate-table tbody td:nth-of-type(n+2)::before { display: block; font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-faint); }
+    .rate-table tbody td:nth-of-type(2)::before { content: 'Per message'; }
+    .rate-table tbody td:nth-of-type(3)::before { content: '≈ KES'; }
+    .rate-table tbody td:nth-of-type(4)::before { content: 'Per 1,000'; }
+}

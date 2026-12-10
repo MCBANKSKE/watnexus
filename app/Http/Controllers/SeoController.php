@@ -45,6 +45,7 @@ class SeoController extends Controller
             ['loc' => $base.'/', 'priority' => '1.0', 'changefreq' => 'weekly'],
             ['loc' => route('register', absolute: false), 'priority' => '0.8', 'changefreq' => 'monthly'],
             ['loc' => route('login', absolute: false), 'priority' => '0.5', 'changefreq' => 'yearly'],
+            ['loc' => '/whatsapp-pricing', 'priority' => '0.8', 'changefreq' => 'monthly'],
             ['loc' => '/contact', 'priority' => '0.5', 'changefreq' => 'yearly'],
         ];
 

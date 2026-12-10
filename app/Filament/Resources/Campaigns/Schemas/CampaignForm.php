@@ -11,6 +11,9 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Textarea;
+use App\Support\MetaBilling;
+use App\Support\WhatsAppPricing;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -111,6 +114,7 @@ class CampaignForm
                         Select::make('contactLists')
                             ->label('Contact lists')
                             ->relationship('contactLists', 'name')
+                            ->live()
                             ->multiple()
                             ->preload()
                             ->searchable(),
@@ -119,7 +123,14 @@ class CampaignForm
                             ->relationship('contacts', 'name')
                             ->getOptionLabelFromRecordUsing(fn (Contact $c) => $c->name ? "{$c->name} (+{$c->phone})" : '+'.$c->phone)
                             ->searchable(['name', 'phone'])
+                            ->live()
                             ->multiple(),
+                        Callout::make('Estimated Meta cost')
+                            ->icon('heroicon-o-banknotes')
+                            ->description(fn (Get $get) => self::costEstimate($get))
+                            ->info()
+                            ->visible(fn (Get $get) => filled($get('message_template_id')) && (filled($get('contactLists')) || filled($get('contacts'))))
+                            ->columnSpanFull(),
                     ]),
 
                 Section::make('Schedule')
@@ -143,5 +154,26 @@ class CampaignForm
                         TextInput::make('failed_count')->label('Failed')->disabled(),
                     ]),
             ]);
+    }
+
+    /** Live estimate of Meta's charges for the selected template and audience. */
+    public static function costEstimate(Get $get): HtmlString
+    {
+        $estimate = WhatsAppPricing::estimateAudience(
+            MessageTemplate::find($get('message_template_id')),
+            (array) $get('contactLists'),
+            (array) $get('contacts'),
+        );
+
+        $summary = WhatsAppPricing::summary($estimate) ?? 'No active recipients selected yet.';
+
+        $html = e($summary).'<br><span style="opacity:.75">Meta charges only delivered messages and bills your WhatsApp account directly; WatNexus adds nothing. '
+            .'<a href="'.e(route('whatsapp-pricing')).'" target="_blank" style="text-decoration:underline">Rates</a>.</span>';
+
+        if (! MetaBilling::paymentMethodLikelyAdded()) {
+            $html .= '<br><strong>Make sure a payment method is added in <a href="'.e(config('whatsapp_pricing.billing_url')).'" target="_blank" style="text-decoration:underline">Meta billing</a>, or the messages will fail.</strong>';
+        }
+
+        return new HtmlString($html);
     }
 }

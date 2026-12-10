@@ -104,6 +104,8 @@ class WhatsAppOAuthController extends Controller
 
             $account = $this->oauthCallbackService->handle($request->code, $company);
 
+            \App\Support\MetaBilling::notifyNextStep();
+
             return $wantsJson
                 ? response()->json([
                     'success' => true,

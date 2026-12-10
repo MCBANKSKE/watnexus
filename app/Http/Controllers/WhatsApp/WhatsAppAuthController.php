@@ -78,6 +78,8 @@ class WhatsAppAuthController extends Controller
 
         $connected = collect($result['numbers'])->where('status', 'connected')->count();
 
+        \App\Support\MetaBilling::notifyNextStep();
+
         return response()->json([
             'success' => true,
             'message' => sprintf(

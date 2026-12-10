@@ -3,6 +3,9 @@
 namespace App\Filament\Resources\Campaigns\Actions;
 
 use App\Models\Campaign;
+use App\Support\MetaBilling;
+use App\Support\WhatsAppPricing;
+use Illuminate\Support\HtmlString;
 use App\Services\Campaign\SendCampaignService;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -22,7 +25,7 @@ class CampaignActions
             ->visible(fn (Campaign $record) => $record->canBeSent())
             ->requiresConfirmation()
             ->modalHeading('Send this campaign now?')
-            ->modalDescription('Every recipient will receive the template message. This cannot be undone.')
+            ->modalDescription(fn (Campaign $record) => self::sendDescription($record))
             ->action(function (Campaign $record) {
                 try {
                     app(SendCampaignService::class)->handle($record);
@@ -73,5 +76,27 @@ class CampaignActions
 
                 Notification::make()->title('Campaign duplicated')->success()->send();
             });
+    }
+
+    /** Confirmation text with Meta's estimated charges for this send. */
+    public static function sendDescription(Campaign $record): HtmlString
+    {
+        $estimate = WhatsAppPricing::estimateAudience(
+            $record->messageTemplate()->withoutGlobalScopes()->first(),
+            $record->contactLists()->pluck('contact_lists.id')->all(),
+            $record->contacts()->pluck('contacts.id')->all(),
+        );
+
+        $html = 'Every recipient will receive the template message. This cannot be undone.';
+
+        if ($summary = WhatsAppPricing::summary($estimate)) {
+            $html .= '<br><br><strong>Estimated cost:</strong> '.e($summary);
+        }
+
+        if (! MetaBilling::paymentMethodLikelyAdded()) {
+            $html .= '<br><br><strong>Check that a payment method is added in Meta billing</strong>, or these messages will fail.';
+        }
+
+        return new HtmlString($html);
     }
 }
