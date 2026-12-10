@@ -133,13 +133,11 @@ class MessageController extends ApiController
             return ApiResponse::error($e->getMessage(), 422);
         }
 
-        $message = $this->outbound->queue(
-            $company,
-            $sender,
-            $contact,
-            $attributes,
-            $this->apiKey($request)->created_by
-        );
+        // Logged as sent through the API (by this key), not by a person.
+        $key = $this->apiKey($request);
+        $attributes['metadata'] = ($attributes['metadata'] ?? []) + ['api_key_id' => $key->id, 'api_key_name' => $key->name];
+
+        $message = $this->outbound->queue($company, $sender, $contact, $attributes);
 
         return ApiResponse::data($this->present($message->fresh()), 'Message queued for delivery.', 202);
     }
@@ -158,6 +156,7 @@ class MessageController extends ApiController
             'type' => $message->type,
             'status' => $message->status,
             'body' => $message->body,
+            'sent_by' => $message->sentBy(),
             'reference' => $message->metadata['reference'] ?? null,
             'error' => $message->error_message ? ['code' => $message->error_code, 'message' => $message->error_message] : null,
             'queued_at' => $message->queued_at?->toIso8601String(),

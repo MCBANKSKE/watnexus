@@ -1,7 +1,8 @@
 @extends('layouts.site')
 
 @section('title', 'Contact — WatNexus')
-@section('description', 'Get help with WatNexus: documentation, troubleshooting and support.')
+@section('description', 'Get help with WatNexus, the WhatsApp Business API platform for Kenya and Africa: contact support, read the documentation and troubleshooting guides.')
+@section('keywords', 'WatNexus support, WhatsApp Business API support Kenya, contact WatNexus')
 
 @section('content')
     <section class="page-hero">

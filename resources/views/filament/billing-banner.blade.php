@@ -29,6 +29,10 @@
                 Your plan ends in {{ $state['days_left'] }} {{ \Illuminate\Support\Str::plural('day', $state['days_left']) }}.
             @endif
         </span>
+        @if (auth()->user()?->canManageCompany())
         <a href="{{ \App\Filament\Pages\Billing::getUrl() }}" style="background: #fff; color: {{ $danger ? '#b91c1c' : '#0f766e' }}; padding: .3rem .8rem; border-radius: .5rem; text-decoration: none;">{{ $paused ? 'Open Billing' : 'Pay with M-Pesa' }}</a>
+        @else
+        <span style="opacity:.9">Ask your company admin to renew.</span>
+        @endif
     </div>
 @endif

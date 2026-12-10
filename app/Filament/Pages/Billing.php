@@ -22,6 +22,8 @@ use UnitEnum;
  */
 class Billing extends Page
 {
+    use \App\Filament\Concerns\AdminOnly;
+
     protected string $view = 'filament.admin.pages.billing';
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-credit-card';

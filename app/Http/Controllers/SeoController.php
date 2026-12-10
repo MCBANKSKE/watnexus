@@ -27,6 +27,7 @@ class SeoController extends Controller
                 'Disallow: /email/',
                 'Disallow: /media/',
                 'Disallow: /impersonate/',
+                'Disallow: /team/',
                 'Disallow: /install.php',
                 '',
                 "Sitemap: {$base}/sitemap.xml",
@@ -41,12 +42,14 @@ class SeoController extends Controller
     {
         $base = rtrim((string) config('app.url'), '/');
 
+        $view = fn (string $name) => @filemtime(resource_path("views/{$name}.blade.php")) ?: null;
+
         $urls = [
-            ['loc' => $base.'/', 'priority' => '1.0', 'changefreq' => 'weekly'],
-            ['loc' => route('register', absolute: false), 'priority' => '0.8', 'changefreq' => 'monthly'],
-            ['loc' => route('login', absolute: false), 'priority' => '0.5', 'changefreq' => 'yearly'],
-            ['loc' => '/whatsapp-pricing', 'priority' => '0.8', 'changefreq' => 'monthly'],
-            ['loc' => '/contact', 'priority' => '0.5', 'changefreq' => 'yearly'],
+            ['loc' => $base.'/', 'priority' => '1.0', 'changefreq' => 'weekly', 'lastmod' => $view('welcome')],
+            ['loc' => '/whatsapp-pricing', 'priority' => '0.9', 'changefreq' => 'monthly', 'lastmod' => max($view('whatsapp-pricing'), @filemtime(config_path('whatsapp_pricing.php')) ?: 0) ?: null],
+            ['loc' => route('register', absolute: false), 'priority' => '0.8', 'changefreq' => 'monthly', 'lastmod' => $view('auth/register')],
+            ['loc' => route('login', absolute: false), 'priority' => '0.4', 'changefreq' => 'yearly', 'lastmod' => $view('auth/login')],
+            ['loc' => '/contact', 'priority' => '0.5', 'changefreq' => 'yearly', 'lastmod' => $view('contact')],
         ];
 
         foreach (config('docs', []) as $pages) {
@@ -55,19 +58,20 @@ class SeoController extends Controller
             }
             foreach ($pages as $slug => $page) {
                 if (is_array($page) && isset($page['title'])) {
-                    $urls[] = ['loc' => route('docs.show', $slug, absolute: false), 'priority' => '0.7', 'changefreq' => 'monthly'];
+                    $urls[] = ['loc' => route('docs.show', $slug, absolute: false), 'priority' => '0.7', 'changefreq' => 'monthly', 'lastmod' => @filemtime(base_path($page['file'] ?? '')) ?: null];
                 }
             }
         }
 
         foreach (['/privacy-policy', '/terms-of-service', '/data-deletion'] as $legal) {
-            $urls[] = ['loc' => $legal, 'priority' => '0.3', 'changefreq' => 'yearly'];
+            $urls[] = ['loc' => $legal, 'priority' => '0.3', 'changefreq' => 'yearly', 'lastmod' => $view(ltrim($legal, '/'))];
         }
 
         $xml = '<?xml version="1.0" encoding="UTF-8"?>'."\n".'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'."\n";
         foreach ($urls as $url) {
             $loc = str_starts_with($url['loc'], 'http') ? $url['loc'] : $base.'/'.ltrim($url['loc'], '/');
-            $xml .= '  <url><loc>'.e($loc).'</loc><changefreq>'.$url['changefreq'].'</changefreq><priority>'.$url['priority'].'</priority></url>'."\n";
+            $lastmod = ! empty($url['lastmod']) ? '<lastmod>'.date('Y-m-d', $url['lastmod']).'</lastmod>' : '';
+            $xml .= '  <url><loc>'.e($loc).'</loc>'.$lastmod.'<changefreq>'.$url['changefreq'].'</changefreq><priority>'.$url['priority'].'</priority></url>'."\n";
         }
         $xml .= '</urlset>'."\n";
 

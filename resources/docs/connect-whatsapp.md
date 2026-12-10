@@ -34,6 +34,14 @@ Keep chatting on your phone **and** use WatNexus on the same number.
 
 Your number stays active in the app. Messages you send from WatNexus also appear in the app.
 
+### What WatNexus brings over from the app
+
+- **Chat history** – up to the last 6 months of chats, if you chose to share it. It is imported in the background and shows in the Inbox with an *Imported* label. Big histories can take a while.
+- **Contacts** – your app contacts are added to Contacts (within your plan's contact limit). Names you've typed in WatNexus are never overwritten.
+- **Replies from your phone** – anything you send from the WhatsApp Business app shows in the Inbox marked *📱 Phone app*, so your team sees the full conversation.
+
+Check progress under **WhatsApp → Phone Numbers** (column *WhatsApp app import*). WhatsApp only lets you import within **24 hours of linking**. If you missed it, or chose not to share history: in the WhatsApp Business app go to **Settings → Account → Business Platform**, disconnect, then link again with the QR code and share your history.
+
 ## Option 3 — Manual setup (developers)
 
 If your team already has a **WhatsApp Business Account ID** and a **permanent system-user access token** from Meta Business Manager:

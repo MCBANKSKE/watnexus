@@ -37,10 +37,60 @@ class SeoTest extends TestCase
         }
 
         // Escaped exactly once.
-        $this->assertStringContainsString('<title>WatNexus — WhatsApp Business messaging, OTP &amp; bulk campaigns</title>', $html);
+        $this->assertStringContainsString('<title>WhatsApp Business API Kenya — Bulk Messaging &amp; OTP | WatNexus</title>', $html);
         $this->assertStringNotContainsString('&amp;amp;', $html);
         $this->assertSame(1, substr_count($html, '<title>'));
         $this->assertSame(1, substr_count($html, 'name="description"'));
+    }
+
+    public function test_home_page_has_keywords_and_structured_data(): void
+    {
+        $this->artisan('migrate', ['--force' => true]); // plans for the offers
+        $html = $this->get('/')->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/<meta name="keywords" content="[^"]*WhatsApp Business API Kenya[^"]*bulk WhatsApp messaging Kenya[^"]*WatNexus/', $html);
+        $this->assertStringContainsString('<meta property="og:locale" content="en_KE">', $html);
+        $this->assertStringContainsString('<link rel="alternate" hreflang="x-default" href="https://wat-nexus.com/">', $html);
+
+        $graph = $this->jsonLd($html);
+        $types = array_column($graph, '@type');
+        foreach (['Organization', 'WebSite', 'WebPage', 'FAQPage', 'SoftwareApplication'] as $type) {
+            $this->assertContains($type, $types);
+        }
+
+        $faq = collect($graph)->firstWhere('@type', 'FAQPage');
+        $this->assertContains('Can I pay for WatNexus with M-Pesa?', array_column($faq['mainEntity'], 'name'));
+
+        $offers = collect($graph)->firstWhere('@type', 'SoftwareApplication')['offers'];
+        $this->assertContains('2500.00', array_column($offers, 'price'));
+        $this->assertSame('KES', $offers[0]['priceCurrency']);
+    }
+
+    public function test_docs_and_pricing_have_breadcrumbs_and_faq(): void
+    {
+        $docs = $this->get('/docs/team')->assertOk()->getContent();
+        $graph = $this->jsonLd($docs);
+        $this->assertContains('BreadcrumbList', array_column($graph, '@type'));
+        $this->assertContains('TechArticle', array_column($graph, '@type'));
+        $this->assertStringContainsString('<meta property="og:type" content="article">', $docs);
+        $this->assertMatchesRegularExpression('/<meta name="keywords" content="Team members, users, invite/', $docs);
+
+        $pricing = $this->jsonLd($this->get('/whatsapp-pricing')->assertOk()->getContent());
+        $this->assertContains('FAQPage', array_column($pricing, '@type'));
+    }
+
+    public function test_private_pages_are_noindex_without_canonical(): void
+    {
+        $html = $this->get('/forgot-password')->getContent();
+        $this->assertStringContainsString('<meta name="robots" content="noindex, nofollow">', $html);
+        $this->assertStringNotContainsString('rel="canonical"', $html);
+    }
+
+    protected function jsonLd(string $html): array
+    {
+        preg_match('#<script type="application/ld\+json">(.*?)</script>#s', $html, $m);
+
+        return json_decode($m[1], true, flags: JSON_THROW_ON_ERROR)['@graph'];
     }
 
     public function test_share_assets_exist_with_the_right_sizes(): void
@@ -59,7 +109,7 @@ class SeoTest extends TestCase
     {
         $this->get('/docs/otp')->assertOk()
             ->assertSee('<link rel="canonical" href="https://wat-nexus.com/docs/otp">', false)
-            ->assertSee('<meta property="og:description" content="Send and verify one-time passcodes.">', false);
+            ->assertSee('<meta property="og:description" content="Send and verify one-time passcodes. Step-by-step guide', false);
 
         $this->get('/login')->assertSee('<meta name="robots" content="index, follow', false);
         $this->get('/forgot-password')->assertSee('<meta name="robots" content="noindex, nofollow">', false);
@@ -81,5 +131,6 @@ class SeoTest extends TestCase
         $this->assertStringContainsString('<loc>https://wat-nexus.com/</loc>', $xml);
         $this->assertStringContainsString('<loc>https://wat-nexus.com/docs/otp</loc>', $xml);
         $this->assertStringContainsString('<loc>https://wat-nexus.com/privacy-policy</loc>', $xml);
+        $this->assertMatchesRegularExpression('#<loc>https://wat-nexus.com/docs/otp</loc><lastmod>\d{4}-\d{2}-\d{2}</lastmod>#', $xml);
     }
 }

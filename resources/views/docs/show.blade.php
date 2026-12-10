@@ -1,7 +1,12 @@
 @extends('layouts.site')
 
-@section('title', $title.' — WatNexus Docs')
-@section('description', $meta['description'] ?? 'WatNexus documentation')
+@section('title', $title.' — WatNexus WhatsApp API Docs')
+@section('description', \Illuminate\Support\Str::limit(trim(($meta['description'] ?? '').' Step-by-step guide for the WatNexus WhatsApp Business API platform: bulk messaging, OTP, team inbox and webhooks.'), 158, '…'))
+@section('keywords', collect(preg_split('/\s+/', $meta['keywords'] ?? ''))->filter()->prepend($title)->push('WhatsApp Business API documentation', 'WatNexus docs')->implode(', '))
+@section('og_type', 'article')
+
+@push('schema'){!! \App\Support\Seo::json(\App\Support\Seo::breadcrumbs([['Home', '/'], ['Docs', '/docs'], [$title, '/docs/'.$slug]])) !!}@endpush
+@push('schema'){!! \App\Support\Seo::json(\App\Support\Seo::article($title, $meta['description'] ?? '', rtrim(config('app.url'), '/').'/docs/'.$slug, @filemtime(base_path($meta['file'])) ?: null)) !!}@endpush
 
 @section('content')
     <div class="wrap docs">

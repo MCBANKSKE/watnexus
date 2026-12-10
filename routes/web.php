@@ -58,7 +58,7 @@ Route::get('/email/verify/{id}/{hash}', function (\Illuminate\Foundation\Auth\Em
     // Admins (and other staff who completed company setup) should land in their
     // admin panel after verifying. The /customer fallback is kept for future
     // customer-facing workflows.
-    if ($user->hasRole('admin') || $user->hasRole('pending_company_setup') || $user->is_superadmin) {
+    if ($user->hasRole('admin') || $user->hasRole('pending_company_setup') || $user->is_superadmin || $user->companies()->exists()) {
         return redirect()->route('filament.admin.pages.dashboard');
     }
 
@@ -91,6 +91,19 @@ Route::middleware('guest')->group(function () {
 });
 
 Route::post('logout', [LoginController::class, 'logout'])->name('logout');
+
+// Team invitations (opened from the emailed link, signed in or not).
+Route::get('/team/invitations/{token}', [\App\Http\Controllers\TeamInvitationController::class, 'show'])
+    ->middleware('throttle:30,1')->name('team.invitations.show');
+Route::post('/team/invitations/{token}', [\App\Http\Controllers\TeamInvitationController::class, 'accept'])
+    ->middleware('throttle:10,1')->name('team.invitations.accept');
+Route::get('/team/access-off', function () {
+    $user = auth()->user();
+
+    return $user?->hasDisabledMembership()
+        ? view('team.access-off', ['company' => $user->companies()->first()?->name])
+        : redirect('/admin');
+})->middleware('auth')->name('team.access-off');
 
 // Company Setup Routes (authenticated)
 Route::middleware(['auth'])->group(function () {
@@ -138,7 +151,7 @@ Route::get('/super-admin/login', fn () => redirect('/login'))->name('filament.su
 */
 
 Route::prefix('whatsapp')->group(function () {
-    Route::middleware('auth')->group(function () {
+    Route::middleware(['auth', 'company.admin'])->group(function () {
         Route::get('/connect', [WhatsAppAuthController::class, 'show'])
             ->name('whatsapp.connect');
 

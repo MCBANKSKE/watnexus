@@ -20,6 +20,11 @@ use Filament\Widgets\Widget;
  */
 class GettingStartedWidget extends Widget
 {
+    public static function canView(): bool
+    {
+        return (bool) auth()->user()?->canManageCompany();
+    }
+
     protected string $view = 'filament.admin.widgets.getting-started';
 
     protected int|string|array $columnSpan = 'full';

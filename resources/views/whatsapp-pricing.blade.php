@@ -1,7 +1,8 @@
 @extends('layouts.site')
 
-@section('title', 'WhatsApp message pricing explained — WatNexus')
-@section('description', 'What WhatsApp Business messages cost, who pays Meta, what is free and how to add a payment method. Includes current per-message rates for Kenya and Africa and a cost calculator.')
+@section('title', 'WhatsApp API Pricing Kenya — Cost per Message | WatNexus')
+@section('description', 'WhatsApp Business API prices per message in Kenya and Africa: marketing, utility and authentication rates in KES, what is free, and a monthly cost calculator.')
+@section('keywords', 'WhatsApp Business API pricing, WhatsApp API pricing Kenya, WhatsApp message cost Kenya, WhatsApp marketing message price, WhatsApp authentication message price, WhatsApp utility message price, WhatsApp cost per message KES, WhatsApp conversation pricing, Meta WhatsApp fees, WhatsApp pricing calculator, WhatsApp pricing Africa')
 
 @php
     use App\Support\WhatsAppPricing;
@@ -12,6 +13,19 @@
     $source = config('whatsapp_pricing.source_url');
     $firstMarket = array_key_first($markets);
 @endphp
+
+@php
+    $faqs = [
+        ['q' => 'Why doesn\'t WatNexus charge me for messages?', 'a' => 'WatNexus is a Meta Tech Provider. Meta bills each business directly for its own messages, so you always pay Meta\'s exact price and can see every charge in your Meta billing.'],
+        ['q' => 'What happens if I don\'t add a payment method?', 'a' => 'Your number can still receive messages and you can reply within 24 hours, but campaigns, OTP codes and notifications fail with a payment error (code 131042). WatNexus shows a warning on your dashboard when this happens.'],
+        ['q' => 'Am I charged for messages that fail?', 'a' => 'No. Meta only charges for template messages that are delivered to the customer\'s phone.'],
+        ['q' => 'Can I pay Meta with M-Pesa?', 'a' => 'Not at the moment. Meta accepts debit and credit cards in Kenya. Many banks issue virtual Visa cards that you can top up from M-Pesa.'],
+        ['q' => 'How do I know what a campaign will cost?', 'a' => 'WatNexus shows an estimate of Meta\'s charges while you build a campaign and again before you press Send now, based on the template category and where your recipients are.'],
+    ];
+@endphp
+
+@push('schema'){!! \App\Support\Seo::json(\App\Support\Seo::faq($faqs)) !!}@endpush
+@push('schema'){!! \App\Support\Seo::json(\App\Support\Seo::breadcrumbs([['Home', '/'], ['WhatsApp pricing', '/whatsapp-pricing']])) !!}@endpush
 
 @section('content')
     <section class="hero hero--page">
@@ -143,26 +157,12 @@
                 <h2>Pricing questions</h2>
             </div>
             <div class="faq" data-reveal>
-                <details>
-                    <summary>Why doesn't WatNexus charge me for messages?</summary>
-                    <p>WatNexus is a Meta Tech Provider. Meta bills each business directly for its own messages, so you always pay Meta's exact price and can see every charge in your Meta billing.</p>
-                </details>
-                <details>
-                    <summary>What happens if I don't add a payment method?</summary>
-                    <p>Your number can still receive messages and you can reply within 24 hours, but campaigns, OTP codes and notifications fail with a payment error (code 131042). WatNexus shows a warning on your dashboard when this happens.</p>
-                </details>
-                <details>
-                    <summary>Am I charged for messages that fail?</summary>
-                    <p>No. Meta only charges for template messages that are delivered to the customer's phone.</p>
-                </details>
-                <details>
-                    <summary>Can I pay Meta with M-Pesa?</summary>
-                    <p>Not at the moment. Meta accepts debit and credit cards in Kenya. Many banks issue virtual Visa cards that you can top up from M-Pesa.</p>
-                </details>
-                <details>
-                    <summary>How do I know what a campaign will cost?</summary>
-                    <p>WatNexus shows an estimate of Meta's charges while you build a campaign and again before you press <em>Send now</em>, based on the template category and where your recipients are.</p>
-                </details>
+                @foreach ($faqs as $faq)
+                    <details>
+                        <summary>{{ $faq['q'] }}</summary>
+                        <p>{{ $faq['a'] }}</p>
+                    </details>
+                @endforeach
             </div>
         </div>
     </section>

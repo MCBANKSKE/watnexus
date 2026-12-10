@@ -1,7 +1,8 @@
 @extends('layouts.site')
 
-@section('title', 'WatNexus — WhatsApp Business messaging, OTP & bulk campaigns')
-@section('description', 'Send WhatsApp bulk campaigns, OTP codes and notifications from one platform. Connect your WhatsApp Business number in minutes on the official Cloud API.')
+@section('title', 'WhatsApp Business API Kenya — Bulk Messaging & OTP | WatNexus')
+@section('description', 'Send bulk WhatsApp messages, OTP codes and alerts on the official WhatsApp Business API. Shared team inbox, M-Pesa billing and a 7-day free trial.')
+@section('keywords', 'WhatsApp Business API Kenya, bulk WhatsApp messaging Kenya, bulk WhatsApp sender, WhatsApp marketing Kenya, WhatsApp OTP API, WhatsApp verification code API, WhatsApp API provider Africa, WhatsApp team inbox, shared WhatsApp inbox, WhatsApp CRM Kenya, WhatsApp broadcast messages, WhatsApp notifications API, WhatsApp Cloud API, Meta Tech Provider, WhatsApp chatbot Kenya, pay with M-Pesa, SMS alternative Kenya')
 
 @php
     $plans = rescue(fn () => \App\Models\Plan::query()->where('is_active', true)->orderBy('sort_order')->orderBy('price')->get(), collect(), false);
@@ -9,14 +10,31 @@
     $check = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
 @endphp
 
+@php
+    $faqs = [
+        ['q' => 'Do I need a Meta developer account or technical skills?', 'a' => 'No. Click “Continue with Facebook” and follow Meta\'s steps to create or pick your WhatsApp Business Account and verify your number. WatNexus handles tokens, webhooks and number registration for you.'],
+        ['q' => 'Can I keep using the WhatsApp Business app on my phone?', 'a' => 'Yes. Choose “Existing WhatsApp Business app” and scan the QR code. Your number keeps working in the app while WatNexus sends campaigns and OTPs.'],
+        ['q' => 'Why do bulk messages need templates?', 'a' => 'WhatsApp only lets businesses start conversations with templates that Meta has approved. You write them in WatNexus, submit them in one click, and approval usually takes minutes.'],
+        ['q' => 'How many messages can I send?', 'a' => 'Meta sets a daily limit per number (starting at 250 new customers per day for new numbers) and raises it automatically as you send good-quality messages. The limit and quality rating are shown on your phone numbers page.'],
+        ['q' => 'What does it cost to send a message?', 'a' => 'Replies within 24 hours of a customer\'s message are free. Messages you start (campaigns, OTPs, alerts) use templates that Meta charges per message, depending on the category and the customer\'s country. Meta bills your own WhatsApp Business account, so you only pay Meta\'s price.'],
+        ['q' => 'How do customers opt out?', 'a' => 'Mark a contact as “Blocked” (manually, by CSV or through the API) and every future campaign skips them automatically.'],
+        ['q' => 'Is WatNexus an official WhatsApp Business API provider in Kenya?', 'a' => 'Yes. WatNexus is a Meta Tech Provider built on the official WhatsApp Business Platform (Cloud API). Businesses in Kenya and across Africa connect their own number and send through Meta directly, so there is no risk of bans from unofficial bulk senders.'],
+        ['q' => 'Can I pay for WatNexus with M-Pesa?', 'a' => 'Yes. Pay for your plan with an M-Pesa prompt on your phone or through Paybill using your company\'s account number. Every plan starts with a 7-day free trial.'],
+        ['q' => 'Can my whole team reply from one WhatsApp number?', 'a' => 'Yes. Invite your staff as admins or agents. Everyone works from the same shared inbox, and each reply shows who sent it.'],
+    ];
+@endphp
+
+@push('schema'){!! \App\Support\Seo::json(\App\Support\Seo::faq($faqs)) !!}@endpush
+@push('schema'){!! \App\Support\Seo::json(\App\Support\Seo::softwareApplication($plans, 'WhatsApp Business API platform for bulk messaging, OTP codes, notifications and a shared team inbox, with M-Pesa billing.')) !!}@endpush
+
 @section('content')
     {{-- ================= HERO ================= --}}
     <section class="hero">
         <div class="wrap hero__grid">
             <div data-reveal>
-                <span class="eyebrow"><i></i> Meta Tech Provider · Official WhatsApp Business Platform</span>
+                <span class="eyebrow"><i></i> Meta Tech Provider · Official WhatsApp Business API</span>
                 <h1>Every customer conversation, <em>one WhatsApp nexus.</em></h1>
-                <p class="lead">Connect your WhatsApp Business number in minutes, send personalised bulk campaigns, and deliver OTP codes and notifications from your own systems — all from one platform.</p>
+                <p class="lead">The WhatsApp Business API platform for Kenya and Africa: connect your number in minutes, send personalised bulk WhatsApp campaigns, reply as a team from one shared inbox, and deliver OTP codes and notifications from your own systems.</p>
                 <div class="hero__ctas">
                     <a class="btn btn--primary btn--lg" href="{{ route('register') }}">
                         Start for free
@@ -412,30 +430,12 @@ curl -X POST {{ url('/api/v1/otp/verify') }} \
                 <h2>Questions, answered</h2>
             </div>
             <div class="faq" data-reveal>
-                <details>
-                    <summary>Do I need a Meta developer account or technical skills?</summary>
-                    <p>No. Click “Continue with Facebook” and follow Meta's steps to create or pick your WhatsApp Business Account and verify your number. WatNexus handles tokens, webhooks and number registration for you.</p>
-                </details>
-                <details>
-                    <summary>Can I keep using the WhatsApp Business app on my phone?</summary>
-                    <p>Yes. Choose “Existing WhatsApp Business app” and scan the QR code. Your number keeps working in the app while WatNexus sends campaigns and OTPs.</p>
-                </details>
-                <details>
-                    <summary>Why do bulk messages need templates?</summary>
-                    <p>WhatsApp only lets businesses start conversations with templates that Meta has approved. You write them in WatNexus, submit them in one click, and approval usually takes minutes.</p>
-                </details>
-                <details>
-                    <summary>How many messages can I send?</summary>
-                    <p>Meta sets a daily limit per number (starting at 250 new customers per day for new numbers) and raises it automatically as you send good-quality messages. The limit and quality rating are shown on your phone numbers page.</p>
-                </details>
-                <details>
-                    <summary>What does it cost to send a message?</summary>
-                    <p>Replies within 24 hours of a customer's message are free. Messages you start (campaigns, OTPs, alerts) use templates that Meta charges per message, depending on the category and the customer's country. Meta bills your own WhatsApp Business account, so you only pay Meta's price.</p>
-                </details>
-                <details>
-                    <summary>How do customers opt out?</summary>
-                    <p>Mark a contact as “Blocked” (manually, by CSV or through the API) and every future campaign skips them automatically.</p>
-                </details>
+                @foreach ($faqs as $faq)
+                    <details>
+                        <summary>{{ $faq['q'] }}</summary>
+                        <p>{{ $faq['a'] }}</p>
+                    </details>
+                @endforeach
             </div>
         </div>
     </section>

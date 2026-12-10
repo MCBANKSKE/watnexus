@@ -139,6 +139,14 @@ Artisan::command('billing:register-c2b-urls {--c2b-version= : v1 or v2 (default:
         } catch (\App\Services\Billing\InvalidMpesaTokenException $e) {
             $this->error($e->getMessage());
         } catch (\RuntimeException $e) {
+            if (str_contains(strtolower($e->getMessage()), 'already registered')) {
+                $this->warn('Safaricom says URLs are already registered for this Paybill. It does not say which ones.');
+                $this->line('  • If they are the URLs above (registered earlier), nothing else to do. Test: pay KES 10 via Paybill with a company\'s account number; it should appear under Super Admin → Payments within seconds.');
+                $this->line('  • If another system registered them, Paybill payments go there instead. Safaricom must delete them first: Daraja portal → URL Management, or email apisupport@safaricom.co.ke with the Paybill number. Then run this again.');
+
+                return 0;
+            }
+
             $this->error($e->getMessage());
 
             return 1;

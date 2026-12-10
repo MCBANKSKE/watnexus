@@ -93,6 +93,35 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail
     }
 
     /**
+     * Role in the active company: 'admin' or 'member' (shown as Agent).
+     */
+    public function companyRole(): ?string
+    {
+        $company = app(\App\Support\CompanyContext::class)->get() ?? $this->activeCompany();
+
+        return $company ? $this->roleIn($company) : null;
+    }
+
+    /**
+     * Whether the user may manage the company: team, billing, WhatsApp setup,
+     * API keys, templates and campaigns. Agents only work the inbox.
+     */
+    public function canManageCompany(): bool
+    {
+        return $this->companyRole() === 'admin';
+    }
+
+    /**
+     * Was in a company but an admin turned their access off.
+     */
+    public function hasDisabledMembership(): bool
+    {
+        return ! $this->isSuperAdmin()
+            && $this->companies()->exists()
+            && ! $this->companies()->wherePivot('is_active', true)->exists();
+    }
+
+    /**
      * Determine if the user has unrestricted platform-level access.
      * Backwards-compatible alias for isSystemSuperAdmin().
      */
@@ -131,7 +160,7 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail
     public function needsCompanySetup(): bool
     {
         return ! $this->isSuperAdmin()
-            && ! $this->companies()->wherePivot('is_active', true)->exists();
+            && ! $this->companies()->exists();
     }
 
     /**

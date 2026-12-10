@@ -20,6 +20,7 @@ return [
     'Messaging' => [
         'contacts' => ['title' => 'Contacts & lists', 'description' => 'Import customers and organise them into lists.', 'file' => 'resources/docs/contacts.md', 'keywords' => 'csv import opt out blocked'],
         'campaigns' => ['title' => 'Bulk campaigns', 'description' => 'Send personalised messages to thousands of customers.', 'file' => 'resources/docs/campaigns.md', 'keywords' => 'bulk broadcast schedule variables'],
+        'team' => ['title' => 'Team members', 'description' => 'Invite staff, set roles and see who replied.', 'file' => 'resources/docs/team.md', 'keywords' => 'users invite agent admin staff roles seats permissions who replied sender'],
         'inbox' => ['title' => 'Inbox & replies', 'description' => 'Chat with customers who reply.', 'file' => 'resources/docs/inbox.md', 'keywords' => 'chat conversations reply 24 hour'],
     ],
     'Developers' => [

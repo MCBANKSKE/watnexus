@@ -33,6 +33,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'api.key.permission' => EnsureApiKeyPermission::class,
             'role' => VerifyRole::class,
             'company.setup' => CheckCompanySetup::class,
+            'company.admin' => \App\Http\Middleware\EnsureCompanyAdmin::class,
         ]);
 
         $middleware->api(append: [

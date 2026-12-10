@@ -1,0 +1,231 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Pages\Chat;
+use App\Models\Company;
+use App\Models\Contact;
+use App\Models\Conversation;
+use App\Models\Message;
+use App\Models\User;
+use App\Models\WhatsAppAccount;
+use App\Models\WhatsAppPhoneNumber;
+use App\Services\WhatsApp\Coexistence\CoexistenceSyncService;
+use App\Services\WhatsApp\Webhooks\ProcessWhatsAppWebhookService;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+/**
+ * WhatsApp Business app numbers connected by QR: chat history, contacts
+ * and messages sent from the phone app.
+ */
+class CoexistenceSyncTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected Company $company;
+
+    protected WhatsAppPhoneNumber $number;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config()->set('services.whatsapp.api_url', 'https://graph.example.test');
+        config()->set('services.whatsapp.graph_version', 'v1.0');
+        config()->set('services.whatsapp.app_id', 'app-1');
+        config()->set('services.whatsapp.app_secret', 'secret-1');
+
+        $this->company = Company::create(['name' => 'Mama Mboga', 'status' => 'active']);
+        $account = WhatsAppAccount::create([
+            'company_id' => $this->company->id, 'business_account_id' => 'waba-1', 'name' => 'Mama Mboga',
+            'status' => 'connected', 'access_token' => 'tok', 'connection_method' => WhatsAppAccount::METHOD_COEXISTENCE,
+        ]);
+        $this->number = WhatsAppPhoneNumber::create([
+            'company_id' => $this->company->id, 'whatsapp_account_id' => $account->id, 'phone_number_id' => 'pn-1',
+            'phone_number' => '+254 716 000827', 'status' => 'connected', 'is_default' => true,
+        ]);
+    }
+
+    protected function webhook(string $field, array $value): void
+    {
+        app(ProcessWhatsAppWebhookService::class)->handle(['object' => 'whatsapp_business_account', 'entry' => [[
+            'id' => 'waba-1',
+            'changes' => [['field' => $field, 'value' => ['messaging_product' => 'whatsapp', 'metadata' => [
+                'display_phone_number' => '254716000827', 'phone_number_id' => 'pn-1',
+            ]] + $value]],
+        ]]]);
+    }
+
+    public function test_qr_signup_requests_contacts_then_history(): void
+    {
+        $this->number->forceDelete();
+        WhatsAppAccount::withoutGlobalScopes()->delete();
+        $user = User::factory()->create(['is_superadmin' => true]);
+        $user->attachToCompany($this->company, 'admin');
+
+        Http::fake([
+            'https://graph.example.test/v1.0/oauth/access_token*' => Http::response(['access_token' => 'biz-token']),
+            'https://graph.example.test/v1.0/waba-9/subscribed_apps' => Http::response(['success' => true]),
+            'https://graph.example.test/v1.0/waba-9/phone_numbers*' => Http::response(['data' => [[
+                'id' => 'pn-9', 'display_phone_number' => '+254 700 000009', 'status' => 'CONNECTED',
+            ]]]),
+            'https://graph.example.test/v1.0/waba-9*' => Http::response(['id' => 'waba-9', 'name' => 'Acme WABA']),
+            'https://graph.example.test/v1.0/pn-9/smb_app_data' => Http::response(['messaging_product' => 'whatsapp', 'request_id' => 'req-1']),
+        ]);
+
+        $this->actingAs($user)->postJson(route('whatsapp.embedded-signup.complete'), [
+            'code' => 'code-123', 'waba_id' => 'waba-9', 'phone_number_id' => 'pn-9', 'mode' => 'coexistence',
+        ])->assertOk();
+
+        $syncs = collect(Http::recorded())->map(fn ($pair) => $pair[0])
+            ->filter(fn (Request $r) => str_ends_with($r->url(), '/pn-9/smb_app_data'))
+            ->map(fn (Request $r) => $r['sync_type'])->values()->all();
+        $this->assertSame(['smb_app_state_sync', 'history'], $syncs);
+
+        $state = CoexistenceSyncService::state(WhatsAppPhoneNumber::withoutGlobalScopes()->where('phone_number_id', 'pn-9')->first());
+        $this->assertSame('requested', $state['history']['status']);
+        $this->assertSame('requested', $state['contacts']['status']);
+        $this->assertNotNull($state['onboarded_at']);
+    }
+
+    public function test_history_is_imported_in_order_with_both_directions(): void
+    {
+        $this->webhook('history', ['history' => [[
+            'metadata' => ['phase' => 1, 'chunk_order' => 2, 'progress' => 60],
+            'threads' => [[
+                'id' => '254711000001',
+                'messages' => [
+                    ['from' => '254711000001', 'id' => 'wamid.H1', 'timestamp' => (string) now()->subDays(10)->timestamp, 'type' => 'text', 'text' => ['body' => 'Do you deliver to Kilimani?'], 'history_context' => ['status' => 'READ']],
+                    ['from' => '254716000827', 'to' => '254711000001', 'id' => 'wamid.H2', 'timestamp' => (string) now()->subDays(10)->addMinute()->timestamp, 'type' => 'text', 'text' => ['body' => 'Yes, same day!'], 'history_context' => ['status' => 'READ']],
+                    ['from' => '254711000001', 'id' => 'wamid.H3', 'timestamp' => (string) now()->subDays(9)->timestamp, 'type' => 'image', 'image' => ['caption' => 'This one', 'mime_type' => 'image/jpeg']],
+                ],
+            ]],
+        ]]]);
+
+        $conversation = Conversation::withoutGlobalScopes()->firstOrFail();
+        $messages = Message::withoutGlobalScopes()->orderBy('created_at')->get();
+
+        $this->assertSame(['inbound', 'outbound', 'inbound'], $messages->pluck('direction')->all());
+        $this->assertSame(['Do you deliver to Kilimani?', 'Yes, same day!', 'This one'], $messages->pluck('body')->all());
+        $this->assertSame('read', $messages[1]->status);
+        $this->assertTrue($messages[0]->created_at->isSameDay(now()->subDays(10)));
+        $this->assertSame('📷 Photo: This one', $conversation->last_message);
+        $this->assertSame(0, $conversation->unread_count);
+        $this->assertSame('254711000001', Contact::withoutGlobalScopes()->first()->phone);
+
+        // Replays of the same chunk don't duplicate.
+        $this->webhook('history', ['history' => [[
+            'metadata' => ['phase' => 2, 'chunk_order' => 1, 'progress' => 100],
+            'threads' => [['id' => '254711000001', 'messages' => [
+                ['from' => '254711000001', 'id' => 'wamid.H1', 'timestamp' => (string) now()->subDays(10)->timestamp, 'type' => 'text', 'text' => ['body' => 'Do you deliver to Kilimani?']],
+            ]]],
+        ]]]);
+        $this->assertSame(3, Message::withoutGlobalScopes()->count());
+
+        $history = CoexistenceSyncService::state($this->number->fresh())['history'];
+        $this->assertSame('completed', $history['status']);
+        $this->assertSame(100, $history['progress']);
+        $this->assertSame(3, $history['messages']);
+    }
+
+    public function test_declined_history_is_recorded(): void
+    {
+        $this->webhook('history', ['history' => [[
+            'errors' => [['code' => 2593109, 'title' => 'History sync is turned off by the business', 'error_data' => ['details' => 'The business declined to share chat history.']]],
+        ]]]);
+
+        $history = CoexistenceSyncService::state($this->number->fresh())['history'];
+        $this->assertSame('declined', $history['status']);
+        $this->assertSame('The business declined to share chat history.', $history['error']);
+    }
+
+    public function test_contacts_from_the_app_are_imported_without_overwriting_names(): void
+    {
+        Contact::create(['company_id' => $this->company->id, 'phone' => '254711000002', 'name' => 'Jane (VIP)', 'status' => 'active']);
+
+        $this->webhook('smb_app_state_sync', ['state_sync' => [
+            ['type' => 'contact', 'contact' => ['full_name' => 'John Kamau', 'first_name' => 'John', 'phone_number' => '254711000001'], 'action' => 'add', 'metadata' => ['timestamp' => (string) time()]],
+            ['type' => 'contact', 'contact' => ['full_name' => 'Jane W', 'first_name' => 'Jane', 'phone_number' => '+254 711 000002'], 'action' => 'add', 'metadata' => ['timestamp' => (string) time()]],
+            ['type' => 'contact', 'contact' => ['phone_number' => '254711000003'], 'action' => 'remove', 'metadata' => ['timestamp' => (string) time()]],
+        ]]);
+
+        $this->assertSame('John Kamau', Contact::withoutGlobalScopes()->where('phone', '254711000001')->value('name'));
+        $this->assertSame('Jane (VIP)', Contact::withoutGlobalScopes()->where('phone', '254711000002')->value('name'));
+        $this->assertSame(2, Contact::withoutGlobalScopes()->count());
+        $this->assertSame(2, CoexistenceSyncService::state($this->number->fresh())['contacts']['contacts']);
+    }
+
+    public function test_messages_sent_from_the_phone_app_appear_in_the_inbox(): void
+    {
+        $this->webhook('smb_message_echoes', ['message_echoes' => [[
+            'from' => '254716000827', 'to' => '254711000001', 'id' => 'wamid.ECHO1',
+            'timestamp' => (string) time(), 'type' => 'text', 'text' => ['body' => 'Your order is on the way 🚚'],
+        ]]]);
+
+        $message = Message::withoutGlobalScopes()->firstOrFail();
+        $this->assertSame(['outbound', 'sent', 'Your order is on the way 🚚', 'business_app'], [$message->direction, $message->status, $message->body, $message->metadata['source']]);
+        $this->assertSame('outbound', Conversation::withoutGlobalScopes()->first()->last_message_direction);
+
+        // It shows in Chat with a "Phone app" label.
+        Filament::setCurrentPanel('admin');
+        $user = User::factory()->create(['is_superadmin' => true]);
+        $user->attachToCompany($this->company, 'admin');
+        $user->assignRole(Role::findOrCreate('admin', 'web'));
+
+        Livewire::actingAs($user)->test(Chat::class)
+            ->call('selectConversation', Conversation::withoutGlobalScopes()->first()->id)
+            ->assertSee('Your order is on the way')
+            ->assertSee('Phone app');
+    }
+
+    public function test_import_action_requests_sync_and_explains_failures(): void
+    {
+        Http::fake([
+            'https://graph.example.test/v1.0/pn-1/smb_app_data' => Http::response(['error' => ['message' => 'Sync window has expired']], 400),
+        ]);
+
+        try {
+            app(CoexistenceSyncService::class)->request($this->number, 'history');
+            $this->fail('Expected a failure');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Sync window has expired', $e->getMessage());
+        }
+
+        $this->assertSame('failed', CoexistenceSyncService::state($this->number->fresh())['history']['status']);
+        $this->assertTrue(CoexistenceSyncService::canRequest($this->number->fresh()));
+    }
+
+    public function test_sync_state_survives_a_phone_number_refresh(): void
+    {
+        $this->number->update(['metadata' => ['coexistence' => ['history' => ['status' => 'completed']]]]);
+
+        Http::fake(['https://graph.example.test/v1.0/waba-1/phone_numbers*' => Http::response(['data' => [[
+            'id' => 'pn-1', 'display_phone_number' => '+254 716 000827', 'status' => 'CONNECTED', 'quality_rating' => 'GREEN',
+        ]]])]);
+
+        app(\App\Services\WhatsApp\Authentication\SyncWhatsAppPhoneNumbersService::class)->handle($this->number->whatsappAccount()->withoutGlobalScopes()->first());
+
+        $this->assertSame('completed', CoexistenceSyncService::state($this->number->fresh())['history']['status']);
+        $this->assertSame('GREEN', $this->number->fresh()->quality_rating);
+    }
+
+    public function test_phone_numbers_list_shows_import_status(): void
+    {
+        Filament::setCurrentPanel('admin');
+        $user = User::factory()->create(['is_superadmin' => true]);
+        $user->attachToCompany($this->company, 'admin');
+        $user->assignRole(Role::findOrCreate('admin', 'web'));
+        $this->number->update(['metadata' => ['coexistence' => ['history' => ['status' => 'completed', 'messages' => 1234]]]]);
+
+        $this->actingAs($user)->get('/admin/whats-app-phone-numbers')
+            ->assertOk()
+            ->assertSee('Imported 1,234 messages')
+            ->assertSee('Import from WhatsApp app');
+    }
+}

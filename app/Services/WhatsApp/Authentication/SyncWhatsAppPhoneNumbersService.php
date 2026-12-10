@@ -44,7 +44,8 @@ class SyncWhatsAppPhoneNumbersService
                 'country_code' => $phone['country_code'] ?? $number->country_code,
                 'code_verification_status' => $phone['code_verification_status'] ?? null,
                 'name_status' => $phone['name_status'] ?? null,
-                'metadata' => $phone,
+                // Keep our own sync state (coexistence history/contacts) across refreshes.
+                'metadata' => array_merge($phone, array_intersect_key($number->metadata ?? [], ['coexistence' => true])),
             ]);
 
             $number->save();

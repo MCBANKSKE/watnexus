@@ -34,14 +34,28 @@ class LoginController extends Controller
             $user->load('roles');
             app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-            // Anyone without an active company finishes onboarding first.
+            // Accepting a team invitation comes before anything else.
+            if (str_contains((string) session('url.intended'), '/team/invitations/')) {
+                return redirect()->intended();
+            }
+
+            if ($user->hasDisabledMembership()) {
+                $company = $user->companies()->first()?->name;
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return redirect()->route('login')->with('error', "Your access to {$company} has been turned off. Ask your company admin to turn it back on.");
+            }
+
+            // Anyone without a company finishes onboarding first.
             if ($user->needsCompanySetup()) {
                 return redirect()->route('company.setup.index');
             }
 
             if ($user->hasRole('super_admin')) {
                 return redirect('/super-admin');
-            } elseif ($user->is_superadmin) {
+            } elseif ($user->is_superadmin || $user->activeCompany()) {
                 return redirect('/admin');
             } elseif ($user->hasRole('customer')) {
                 // ✅ Check if email is verified

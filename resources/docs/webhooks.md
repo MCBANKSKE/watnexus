@@ -17,6 +17,7 @@ Webhooks push events to **your** server as they happen, so you don't need to pol
 | `message.read` | The customer opened it |
 | `message.failed` | It could not be delivered (`data.error` explains why) |
 | `message.received` | A customer sent you a message |
+| `message.sent_from_app` | You replied from the WhatsApp Business app on your phone (QR-linked numbers only) |
 
 ## Payload
 
@@ -37,12 +38,21 @@ Webhooks push events to **your** server as they happen, so you don't need to pol
     "reference": null,
     "otp_reference": null,
     "campaign_id": null,
+    "sent_by": null,
     "error": null
   }
 }
 ```
 
 For your own messages, `reference` is the value you sent, `otp_reference` links OTP messages, and `campaign_id` links campaign messages.
+
+`sent_by` says who sent an outbound message (it is `null` for messages customers send you):
+
+```json
+"sent_by": { "type": "user", "label": "Kevin Mutua", "user_id": 7, "user_name": "Kevin Mutua" }
+```
+
+`type` is one of `user` (a team member in the Inbox), `api` (your system, `label` names the API key), `campaign`, `otp`, `phone_app` (the WhatsApp Business app on your phone) or `imported` (chat history brought over from the app).
 
 ## Verify the signature
 
