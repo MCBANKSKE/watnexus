@@ -9,7 +9,7 @@ WatNexus is a multi-company platform. **You** (the platform owner) configure one
 3. Become a **Tech Provider** (WhatsApp → Partner solutions / Tech Provider onboarding) so other businesses can onboard through your app.
 4. Add **Facebook Login for Business** and create a **Configuration** for "WhatsApp Embedded Signup". Copy its **Configuration ID**.
 5. In Facebook Login → Settings add your domain (e.g. `app.example.com`) to *Allowed domains for the JavaScript SDK* and add `https://app.example.com/whatsapp/oauth/callback` to *Valid OAuth redirect URIs*.
-6. WhatsApp → Configuration → Webhook: callback URL `https://app.example.com/api/v1/webhooks/whatsapp`, verify token = `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, and subscribe the fields **messages** and **message_template_status_update**.
+6. WhatsApp → Configuration → Webhook: callback URL `https://app.example.com/api/v1/webhooks/whatsapp`, verify token = `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, and subscribe the fields **messages** and **message_template_status_update**, plus **history**, **smb_app_state_sync** and **smb_message_echoes** for numbers linked by QR from the WhatsApp Business app (chat history import, contact sync and replies sent from the phone). `php artisan watnexus:check` warns if any are missing.
 
 ## 2. Configure the application
 

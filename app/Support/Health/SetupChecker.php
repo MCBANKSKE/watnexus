@@ -256,9 +256,42 @@ class SetupChecker
                 'Meta accepts the App ID and App Secret ('.($response->json('name') ?? 'app').')',
                 'Meta rejected the credentials: '.($response->json('error.message') ?? $response->body()).' — copy them again from App settings → Basic'
             );
+
+            if ($response->successful()) {
+                $this->checkWebhookFields($base, $appId, $secret);
+            }
         } catch (Throwable $e) {
             $this->bad('Could not reach Meta (graph.facebook.com)', $e->getMessage());
         }
+    }
+
+    /** The webhook fields WatNexus needs, including the WhatsApp Business app (coexistence) ones. */
+    public const WEBHOOK_FIELDS = ['messages', 'message_template_status_update', 'history', 'smb_app_state_sync', 'smb_message_echoes'];
+
+    protected function checkWebhookFields(string $base, string $appId, string $secret): void
+    {
+        try {
+            $response = Http::timeout(15)->get($base.'/'.$appId.'/subscriptions', ['access_token' => $appId.'|'.$secret]);
+        } catch (\Throwable) {
+            return;
+        }
+
+        if (! $response->successful()) {
+            return;
+        }
+
+        $subscription = collect($response->json('data', []))->firstWhere('object', 'whatsapp_business_account');
+        $fields = collect($subscription['fields'] ?? [])->map(fn ($f) => is_array($f) ? ($f['name'] ?? null) : $f)->filter()->all();
+        $missing = array_values(array_diff(self::WEBHOOK_FIELDS, $fields));
+
+        $this->result(
+            $subscription !== null && $missing === [],
+            'Meta webhook fields subscribed ('.implode(', ', self::WEBHOOK_FIELDS).')',
+            $subscription === null
+                ? 'No WhatsApp webhook is set up on the Meta app. In Meta → WhatsApp → Configuration, set the callback URL and subscribe to: '.implode(', ', self::WEBHOOK_FIELDS)
+                : 'Not subscribed: '.implode(', ', $missing).'. In Meta → WhatsApp → Configuration → Webhook fields, click Subscribe next to each. (history, smb_app_state_sync and smb_message_echoes are needed to import chats, contacts and phone-app messages for QR-connected numbers.)',
+            warnOnly: $subscription !== null && array_diff($missing, ['history', 'smb_app_state_sync', 'smb_message_echoes']) === [],
+        );
     }
 
     protected function checkWebhook(): void

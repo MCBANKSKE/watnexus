@@ -87,6 +87,7 @@ class ProcessWhatsAppWebhookService
     protected function resolveEventId(array $value): ?string
     {
         return $value['messages'][0]['id']
+            ?? $value['message_echoes'][0]['id']
             ?? $value['statuses'][0]['id']
             ?? $value['message_template_id']
             ?? null;

@@ -26,7 +26,7 @@ class ProcessWebhookEventJob implements ShouldQueue
 
     public int $tries = 3;
 
-    public int $timeout = 30;
+    public int $timeout = 120; // history chunks from the WhatsApp Business app can be large
 
     /**
      * @var array<int, int>
@@ -90,6 +90,13 @@ class ProcessWebhookEventJob implements ShouldQueue
      */
     protected function dispatchType(array $value, MessageStatusService $statusService): void
     {
+        // WhatsApp Business app (coexistence): chat history, contacts, messages sent from the phone.
+        if (isset($value['history']) || isset($value['state_sync']) || isset($value['message_echoes'])) {
+            app(\App\Services\WhatsApp\Coexistence\CoexistenceSyncService::class)->handle($value);
+
+            return;
+        }
+
         // Template approved / rejected / paused by Meta.
         if (isset($value['message_template_id'], $value['event'])) {
             $this->handleTemplateStatus($value);

@@ -240,7 +240,10 @@
                             @endif
 
                             <div class="wn-bubble__meta">
-                                @if ($out && $msg->sender)<span>{{ $msg->sender->name }} ·</span>@endif
+                                @if ($out && $msg->sender)<span>{{ $msg->sender->name }} ·</span>
+                                @elseif ($out && ($msg->metadata['source'] ?? null) === 'business_app')<span title="Sent from the WhatsApp Business app on the phone">📱 Phone app ·</span>
+                                @endif
+                                @if (($msg->metadata['source'] ?? null) === 'history')<span title="Imported from the WhatsApp Business app">Imported ·</span>@endif
                                 <time datetime="{{ $msg->created_at->toIso8601String() }}" title="{{ $msg->created_at->format('M j, Y H:i') }}">{{ $msg->created_at->format('H:i') }}</time>
                                 @if ($out)
                                     @switch($msg->status)

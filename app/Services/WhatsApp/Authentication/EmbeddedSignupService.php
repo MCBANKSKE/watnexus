@@ -104,6 +104,16 @@ class EmbeddedSignupService
             }
         }
 
+        // WhatsApp Business app numbers: ask Meta for the app's contacts and
+        // chat history now — it's only allowed within 24 hours of connecting.
+        if ($coexistence) {
+            foreach ($numbers as $number) {
+                if (! $phoneNumberId || $number->phone_number_id === $phoneNumberId) {
+                    array_push($warnings, ...\App\Services\WhatsApp\Coexistence\CoexistenceSyncService::startQuietly($number));
+                }
+            }
+        }
+
         if ($warnings) {
             Log::warning('Embedded signup completed with warnings', [
                 'company' => $company->id,

@@ -17,6 +17,7 @@ Webhooks push events to **your** server as they happen, so you don't need to pol
 | `message.read` | The customer opened it |
 | `message.failed` | It could not be delivered (`data.error` explains why) |
 | `message.received` | A customer sent you a message |
+| `message.sent_from_app` | You replied from the WhatsApp Business app on your phone (QR-linked numbers only) |
 
 ## Payload
 

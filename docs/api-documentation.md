@@ -87,6 +87,7 @@ Set a URL and secret under *Developers → API Keys → Webhook settings*. We `P
 | `message.sent` / `message.delivered` / `message.read` | Delivery progress of messages you sent |
 | `message.failed` | WhatsApp could not deliver (`data.error` explains why) |
 | `message.received` | A customer sent you a message |
+| `message.sent_from_app` | A message was sent from the WhatsApp Business app on the phone (coexistence numbers) |
 
 ```json
 {

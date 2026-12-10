@@ -167,11 +167,12 @@ class Chat extends Page
             return collect();
         }
 
-        // Latest 200 messages, oldest first.
+        // Latest 200 messages, oldest first (by send time: imported history arrives later).
         return Message::query()
             ->where('conversation_id', $conversation->id)
             ->with(['messageTemplate:id,name', 'sender:id,name'])
-            ->latest('id')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->limit(200)
             ->get()
             ->reverse()
