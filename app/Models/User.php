@@ -92,6 +92,9 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail
         return (bool) $this->is_superadmin;
     }
 
+    /** @var array<int, ?string> company id => role, cached per request */
+    protected array $companyRoles = [];
+
     /**
      * Role in the active company: 'admin' or 'member' (shown as Agent).
      */
@@ -99,16 +102,21 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail
     {
         $company = app(\App\Support\CompanyContext::class)->get() ?? $this->activeCompany();
 
-        return $company ? $this->roleIn($company) : null;
+        if (! $company) {
+            return null;
+        }
+
+        return $this->companyRoles[$company->getKey()] ??= $this->roleIn($company);
     }
 
     /**
      * Whether the user may manage the company: team, billing, WhatsApp setup,
      * API keys, templates and campaigns. Agents only work the inbox.
+     * Account owners (is_superadmin) always count as admins.
      */
     public function canManageCompany(): bool
     {
-        return $this->companyRole() === 'admin';
+        return $this->companyRole() === 'admin' || ($this->is_superadmin && $this->companyRole() !== null);
     }
 
     /**

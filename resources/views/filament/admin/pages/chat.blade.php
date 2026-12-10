@@ -284,19 +284,30 @@
 
             <footer class="wn-composer">
                 @if ($closesAt)
-                    <div class="wn-window is-open">
-                        <span class="wn-dot"></span>
-                        Reply window open — closes {{ $closesAt->diffForHumans() }}
-                    </div>
-                @elseif (! $this->customerHasWritten)
-                    <div class="wn-window is-closed">
-                        <span class="wn-dot"></span>
-                        <span>{{ \App\Filament\Pages\Chat::displayName($contact) }} hasn't messaged you yet. WhatsApp requires an approved template to start — when they reply you can chat freely for 24 hours.</span>
-                    </div>
+                    {{-- Quiet while there's plenty of time; a heads-up only near the end. --}}
+                    @if ($closesAt->lte(now()->addHours(3)))
+                        <div class="wn-window is-closing" title="WhatsApp allows free-form replies for 24 hours after the customer's last message.">
+                            <span class="wn-dot"></span>
+                            Free replies end {{ $closesAt->diffForHumans() }} — after that, a template restarts the chat.
+                        </div>
+                    @endif
                 @else
                     <div class="wn-window is-closed">
                         <span class="wn-dot"></span>
-                        <span>More than 24 hours since their last message. Send a template to restart — when they reply you can chat freely again.</span>
+                        <span>
+                            @if (! $this->customerHasWritten)
+                                {{ \App\Filament\Pages\Chat::displayName($contact) }} hasn't messaged you yet, so WhatsApp needs an approved template to start.
+                            @else
+                                More than 24 hours since their last message, so WhatsApp needs a template to restart.
+                            @endif
+                            Once they reply, you chat freely.
+                            @if (auth()->user()->canManageCompany())
+                                <br>Get customers to message you first with your <a class="wn-link" href="{{ \App\Filament\Resources\WhatsAppPhoneNumbers\WhatsAppPhoneNumberResource::getUrl() }}">chat link &amp; QR code</a>.
+                            @endif
+                            @if ($this->onBusinessApp)
+                                <br><strong>Tip:</strong> you can also reply from the WhatsApp Business app on your phone — it has no 24-hour limit, and the message shows here.
+                            @endif
+                        </span>
                     </div>
                 @endif
 
@@ -613,7 +624,10 @@
     .wn-composer { background: var(--wn-bg); border-top: 1px solid var(--wn-line); padding: 10px 16px 12px; display: grid; gap: 8px; }
     .wn-window { display: flex; align-items: center; gap: 8px; font-size: .78rem; font-weight: 600; }
     .wn-window.is-open { color: var(--wn-brand); }
-    .wn-window.is-closed { color: #b45309; }
+    .wn-window.is-closed { color: #b45309; align-items: flex-start; line-height: 1.45; }
+    .wn-window.is-closed .wn-dot { margin-top: .45em; }
+    .wn-window.is-closing { color: #b45309; }
+    .dark .wn-window.is-closing { color: #fbbf24; }
     .dark .wn-window.is-closed { color: #fbbf24; }
     .wn-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 20%, transparent); }
     .wn-input { display: flex; align-items: flex-end; gap: 6px; }

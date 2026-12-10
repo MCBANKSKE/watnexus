@@ -126,6 +126,11 @@ class AdminPanelProvider extends PanelProvider
                 fn () => view('filament.billing-banner'),
             )
             ->userMenuItems([
+                'team' => \Filament\Actions\Action::make('team')
+                    ->label('Team & invitations')
+                    ->icon('heroicon-o-user-plus')
+                    ->url(fn () => \App\Filament\Pages\Team::getUrl())
+                    ->visible(fn () => (bool) auth()->user()?->canManageCompany()),
                 'account' => \Filament\Actions\Action::make('account')
                     ->label('Account settings')
                     ->icon('heroicon-o-user-circle')

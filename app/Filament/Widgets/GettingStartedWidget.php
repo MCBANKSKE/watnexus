@@ -66,6 +66,14 @@ class GettingStartedWidget extends Widget
                 'action' => 'Contacts',
             ],
             [
+                'title' => 'Invite your team',
+                'description' => 'Add staff as admins or agents so everyone replies from one number — each reply shows who sent it.',
+                'done' => ($company = auth()->user()?->activeCompany())
+                    && ($company->users()->count() > 1 || \App\Models\TeamInvitation::query()->where('company_id', $company->id)->exists()),
+                'url' => \App\Filament\Pages\Team::getUrl(),
+                'action' => 'Invite people',
+            ],
+            [
                 'title' => 'Send your first bulk campaign',
                 'description' => 'Personalise a template and send it to a list.',
                 'done' => Campaign::query()->whereIn('status', ['running', 'completed'])->exists(),

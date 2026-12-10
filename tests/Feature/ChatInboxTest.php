@@ -89,7 +89,7 @@ class ChatInboxTest extends TestCase
             ->test(Chat::class)
             ->call('selectConversation', $this->conversation->id)
             ->assertSee('Hello, is my order ready?')
-            ->assertSee('Reply window open');
+            ->assertDontSee('Free replies end');
 
         $this->assertSame(0, $this->conversation->fresh()->unread_count);
         $this->assertNotNull(Message::where('direction', 'inbound')->value('read_at'));
@@ -243,5 +243,38 @@ class ChatInboxTest extends TestCase
             ->test(Chat::class)
             ->call('selectConversation', $this->conversation->id)
             ->assertSee('Messages are waiting to be sent');
+    }
+
+    public function test_window_notice_only_appears_near_the_end_and_explains_free_ways_to_chat(): void
+    {
+        Message::query()->where('conversation_id', $this->conversation->id)->update(['created_at' => now()->subHours(22)]);
+
+        Livewire::actingAs($this->user)->test(Chat::class)
+            ->call('selectConversation', $this->conversation->id)
+            ->assertSee('Free replies end');
+
+        // Closed on a QR-linked number: point to the phone app and the chat link.
+        Message::query()->where('conversation_id', $this->conversation->id)->update(['created_at' => now()->subDays(2)]);
+        WhatsAppAccount::withoutGlobalScopes()->where('company_id', $this->company->id)->update(['connection_method' => WhatsAppAccount::METHOD_COEXISTENCE]);
+
+        Livewire::actingAs($this->user)->test(Chat::class)
+            ->call('selectConversation', $this->conversation->id)
+            ->assertSee('reply from the WhatsApp Business app on your phone')
+            ->assertSee('chat link &amp; QR code', false);
+    }
+
+    public function test_chat_link_and_qr_code_for_a_number(): void
+    {
+        $number = WhatsAppPhoneNumber::withoutGlobalScopes()->where('company_id', $this->company->id)->first();
+
+        Livewire::actingAs($this->user)
+            ->test(\App\Filament\Resources\WhatsAppPhoneNumbers\Pages\ListWhatsAppPhoneNumbers::class)
+            ->assertTableActionVisible('chatLink', $number);
+
+        $html = view('filament.admin.chat-link', ['number' => $number, 'company' => 'Acme'])->render();
+        $this->assertStringContainsString('https://wa.me/254700000000', $html);
+        $this->assertStringContainsString('https://wa.me/254700000000?text=Hi%20Acme', $html);
+        $this->assertStringContainsString('data:image/svg+xml;base64,', $html);
+        $this->assertStringContainsString('Download QR code', $html);
     }
 }

@@ -35,13 +35,25 @@ class Team extends Page implements HasTable
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-user-group';
 
-    protected static string|UnitEnum|null $navigationGroup = 'System';
-
     protected static ?string $navigationLabel = 'Team';
 
     protected static ?string $title = 'Team';
 
-    protected static ?int $navigationSort = 85;
+    // Top level, right under the dashboard and inbox, so inviting is easy to find.
+    protected static ?int $navigationSort = 6;
+
+    public static function getNavigationBadge(): ?string
+    {
+        $company = auth()->user()?->activeCompany();
+        $pending = $company ? TeamInvitation::query()->where('company_id', $company->id)->pending()->count() : 0;
+
+        return $pending ? (string) $pending : null;
+    }
+
+    public static function getNavigationBadgeTooltip(): ?string
+    {
+        return 'Pending invitations';
+    }
 
     protected function company(): Company
     {

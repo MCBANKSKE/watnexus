@@ -87,6 +87,18 @@ class WhatsAppPhoneNumbersTable
                     ->placeholder('-'),
             ])
             ->recordActions([
+                Action::make('chatLink')
+                    ->label('Chat link & QR')
+                    ->icon('heroicon-o-qr-code')
+                    ->color('gray')
+                    ->modalHeading(fn (WhatsAppPhoneNumber $record) => 'Let customers message '.$record->phone_number)
+                    ->modalDescription('When a customer messages you first, you can reply freely for 24 hours — no template needed. Share this link or QR code on receipts, your shop counter, flyers, your website and social media.')
+                    ->modalContent(fn (WhatsAppPhoneNumber $record) => view('filament.admin.chat-link', [
+                        'number' => $record,
+                        'company' => auth()->user()?->activeCompany()?->name,
+                    ]))
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Close'),
                 ViewAction::make(),
                 Action::make('importFromApp')
                     ->label('Import from WhatsApp app')

@@ -13,7 +13,7 @@ The person who created the company is an admin. A company always keeps at least 
 
 ## Add someone
 
-Open **System → Team** (admins only).
+Open **Team** in the left menu, or **Team & invitations** in your profile menu (top right). Only admins see it. The dashboard checklist also has an **Invite your team** step.
 
 - **Invite by email** – enter their email and role. They get an email with a link to join; they choose their own name and password. The link works for 7 days. If the email doesn't arrive, WatNexus shows you the link after sending so you can share it on WhatsApp.
 - **Create login** – type their name, email and a password yourself and share it with them. They can change the password under **Account settings**.
