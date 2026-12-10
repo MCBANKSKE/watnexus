@@ -27,6 +27,8 @@ use UnitEnum;
  */
 class BusinessProfile extends Page
 {
+    use \App\Filament\Concerns\AdminOnly;
+
     protected string $view = 'filament.admin.pages.business-profile';
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-building-storefront';

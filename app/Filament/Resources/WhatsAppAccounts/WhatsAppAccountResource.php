@@ -20,6 +20,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 class WhatsAppAccountResource extends Resource
 {
+    use \App\Filament\Concerns\AdminOnly;
+
     protected static ?string $model = WhatsAppAccount::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDevicePhoneMobile;

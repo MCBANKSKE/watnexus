@@ -134,6 +134,7 @@ class AdminPanelProvider extends PanelProvider
             ->navigationItems([
                 \Filament\Navigation\NavigationItem::make('Connect WhatsApp')
                     ->url(fn () => route('whatsapp.connect'))
+                    ->visible(fn () => (bool) auth()->user()?->canManageCompany())
                     ->icon('heroicon-o-link')
                     ->group('WhatsApp Connection')
                     ->sort(5),

@@ -24,7 +24,7 @@ class RedirectIfAuthenticated
                 if ($user->hasRole('super_admin')) {
                     return redirect('/super-admin');
                 }
-                if ($user->is_superadmin) {
+                if ($user->is_superadmin || $user->companies()->exists()) {
                     return redirect('/admin');
                 }
 

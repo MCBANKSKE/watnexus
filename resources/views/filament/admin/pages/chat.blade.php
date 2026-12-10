@@ -240,10 +240,21 @@
                             @endif
 
                             <div class="wn-bubble__meta">
-                                @if ($out && $msg->sender)<span>{{ $msg->sender->name }} ·</span>
-                                @elseif ($out && ($msg->metadata['source'] ?? null) === 'business_app')<span title="Sent from the WhatsApp Business app on the phone">📱 Phone app ·</span>
+                                @php
+                                    $by = $msg->sentBy();
+                                    $byText = match ($by['type'] ?? null) {
+                                        'user' => $by['label'],
+                                        'phone_app' => '📱 Phone app',
+                                        'imported' => 'Imported',
+                                        'campaign' => '📣 '.$by['label'],
+                                        'api' => '⚙️ '.$by['label'],
+                                        'otp' => '🔐 OTP',
+                                        default => ($msg->metadata['source'] ?? null) === 'history' ? 'Imported' : null,
+                                    };
+                                @endphp
+                                @if ($byText)
+                                    <span class="wn-sender" title="{{ ($by['type'] ?? null) === 'user' ? 'Sent by '.$by['label'] : ($by['label'] ?? 'Imported from the WhatsApp Business app') }}">{{ $byText }} ·</span>
                                 @endif
-                                @if (($msg->metadata['source'] ?? null) === 'history')<span title="Imported from the WhatsApp Business app">Imported ·</span>@endif
                                 <time datetime="{{ $msg->created_at->toIso8601String() }}" title="{{ $msg->created_at->format('M j, Y H:i') }}">{{ $msg->created_at->format('H:i') }}</time>
                                 @if ($out)
                                     @switch($msg->status)
@@ -351,7 +362,12 @@
 
                     <div class="wn-template" x-show="templateOpen" x-cloak>
                         @if ($this->approvedTemplates->isEmpty())
-                            <p class="wn-muted">No approved templates yet. <a class="wn-link" href="{{ \App\Filament\Resources\MessageTemplates\MessageTemplateResource::getUrl('create') }}">Create one</a> and submit it to Meta.</p>
+                            <p class="wn-muted">No approved templates yet.
+                                @if (auth()->user()->canManageCompany())
+                                    <a class="wn-link" href="{{ \App\Filament\Resources\MessageTemplates\MessageTemplateResource::getUrl('create') }}">Create one</a> and submit it to Meta.
+                                @else
+                                    Ask an admin to create one.
+                                @endif</p>
                         @else
                             <div class="wn-template__row">
                                 <select wire:model.live="selectedTemplateId" aria-label="Template">

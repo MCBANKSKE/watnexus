@@ -18,6 +18,8 @@ use Filament\Tables\Table;
 
 class WhatsAppPhoneNumberResource extends Resource
 {
+    use \App\Filament\Concerns\AdminOnly;
+
     protected static ?string $model = WhatsAppPhoneNumber::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPhone;

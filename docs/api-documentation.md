@@ -97,10 +97,14 @@ Set a URL and secret under *Developers → API Keys → Webhook settings*. We `P
     "id": 42, "whatsapp_message_id": "wamid.HBgM…", "direction": "outbound", "type": "template",
     "status": "delivered", "from": "254700000000", "to": "254712345678", "contact_name": "Jane",
     "body": "Hi Jane, order A-1001 has shipped.", "reference": "order-1001",
-    "otp_reference": null, "campaign_id": null, "error": null
+    "otp_reference": null, "campaign_id": null,
+    "sent_by": { "type": "api", "label": "API · Shop backend", "user_id": null, "user_name": null },
+    "error": null
   }
 }
 ```
+
+`sent_by` (outbound messages only; `null` for inbound) records who sent it: `type` is `user` (a team member replying in the Inbox, with `user_id` and `user_name`), `api` (`label` names the API key), `campaign`, `otp`, `phone_app` or `imported`. Message lookups (`GET /api/v1/messages/{id}`) include the same field.
 
 Verify the `X-WatNexus-Signature` header: `sha256=` + HMAC-SHA256 of the raw body with your webhook secret. Respond with any 2xx; failed deliveries are retried up to 5 times with back-off.
 

@@ -77,6 +77,7 @@ class ForwardEventToCompanyWebhookJob implements ShouldQueue
                 'reference' => $message->metadata['reference'] ?? null,
                 'otp_reference' => $message->metadata['otp_reference'] ?? null,
                 'campaign_id' => $message->metadata['campaign_id'] ?? null,
+                'sent_by' => $message->sentBy(),
                 'error' => $message->error_message ? ['code' => $message->error_code, 'message' => $message->error_message] : null,
             ],
         ];

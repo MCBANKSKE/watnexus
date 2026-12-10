@@ -625,7 +625,7 @@ class Chat extends Page
                 ->body($e->getMessage())
                 ->danger()
                 ->persistent()
-                ->actions([Action::make('billing')->label('Go to Billing')->button()->url(Billing::getUrl())])
+                ->actions(auth()->user()->canManageCompany() ? [Action::make('billing')->label('Go to Billing')->button()->url(Billing::getUrl())] : [])
                 ->send();
 
             return;

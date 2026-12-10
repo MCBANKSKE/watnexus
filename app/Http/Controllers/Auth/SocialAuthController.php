@@ -110,7 +110,7 @@ class SocialAuthController extends Controller
             return redirect()->route('company.setup.index');
         }
 
-        if ($user->is_superadmin) {
+        if ($user->is_superadmin || $user->activeCompany() || $user->hasDisabledMembership()) {
             return redirect()->to('/admin');
         }
 

@@ -33,7 +33,8 @@ class VerifyRole
 
         // /admin is restricted to company admins (is_superadmin flag) or users with the admin role
         if ($role === 'admin') {
-            if ($user->is_superadmin || $user->hasRole('admin')) {
+            // Team members (admins and agents) of an active company.
+            if ($user->is_superadmin || $user->hasRole('admin') || $user->activeCompany()) {
                 return $next($request);
             }
 

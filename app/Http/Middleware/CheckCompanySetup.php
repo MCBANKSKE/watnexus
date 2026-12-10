@@ -28,6 +28,10 @@ class CheckCompanySetup
                 'password.*',
             ]);
 
+            if (! $hasActiveCompany && $user->hasDisabledMembership()) {
+                return redirect()->route('team.access-off');
+            }
+
             if (! $hasActiveCompany && ! $allowedOnSetup) {
                 return redirect()->route('company.setup.index');
             }

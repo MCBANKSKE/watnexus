@@ -108,6 +108,33 @@ class Message extends Model
         });
     }
 
+    /**
+     * Who or what sent an outbound message, for the inbox, API and webhooks.
+     *
+     * @return array{type: string, label: string, user_id: ?int, user_name: ?string}|null
+     *   type: user | campaign | api | otp | phone_app | imported | system
+     */
+    public function sentBy(): ?array
+    {
+        if (! $this->isOutbound()) {
+            return null;
+        }
+
+        $meta = $this->metadata ?? [];
+        $user = $this->sender_id ? $this->sender : null;
+        $make = fn (string $type, string $label) => ['type' => $type, 'label' => $label, 'user_id' => $user?->id, 'user_name' => $user?->name];
+
+        return match (true) {
+            ($meta['source'] ?? null) === 'business_app' => $make('phone_app', 'WhatsApp Business app'),
+            ($meta['source'] ?? null) === 'history' => $make('imported', 'Imported from the WhatsApp Business app'),
+            isset($meta['campaign_id']) => $make('campaign', 'Campaign'.($user ? ' by '.$user->name : '')),
+            isset($meta['otp_reference']) => $make('otp', 'OTP'),
+            isset($meta['api_key_id']) => $make('api', 'API'.(($meta['api_key_name'] ?? null) ? ' · '.$meta['api_key_name'] : '')),
+            $user !== null => $make('user', $user->name),
+            default => $make('system', 'WatNexus'),
+        };
+    }
+
     public function isOutbound(): bool
     {
         return $this->direction === 'outbound';
