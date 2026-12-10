@@ -430,4 +430,89 @@ class BillingTest extends TestCase
         $this->travel(3)->days();
         $this->actingAs($this->user)->get('/admin')->assertSee('Your free trial has ended. Messages are paused until you pay.');
     }
+
+    /** @return array<int, WhatsAppPhoneNumber> three connected numbers, the second is the default */
+    protected function threeNumbers(): array
+    {
+        $account = WhatsAppAccount::create(['company_id' => $this->company->id, 'business_account_id' => 'waba-1', 'name' => 'Acme', 'status' => 'connected', 'access_token' => 'tok']);
+
+        return collect([1, 2, 3])->map(fn ($i) => WhatsAppPhoneNumber::create([
+            'company_id' => $this->company->id, 'whatsapp_account_id' => $account->id, 'phone_number_id' => "pn-{$i}",
+            'phone_number' => "+254 700 00000{$i}", 'status' => 'connected', 'is_default' => $i === 2,
+        ]))->all();
+    }
+
+    public function test_trial_covers_three_numbers_but_starter_pauses_the_extra_ones(): void
+    {
+        [$first, $default, $third] = $this->threeNumbers();
+        $contact = Contact::create(['company_id' => $this->company->id, 'phone' => '254711000001', 'status' => 'active']);
+        $outbound = app(\App\Services\Messaging\OutboundMessageService::class);
+
+        $this->assertSame([], $this->billing()->pausedNumbers($this->company)->all());
+        $this->assertSame([], $this->billing()->overLimits($this->company, $this->plan('business_monthly')));
+        $this->assertSame(['numbers' => 'You have 3 WhatsApp numbers; this plan includes 1.'], $this->billing()->overLimits($this->company, $this->plan('starter_monthly')));
+
+        $this->billing()->recordManual($this->company, 2500, 'S1', $this->plan('starter_monthly'));
+        $company = $this->company->fresh();
+
+        // The default number keeps sending; the others are paused.
+        $this->assertSame([$default->id], $this->billing()->includedNumberIds($company));
+        $this->assertSame([$first->id, $third->id], $this->billing()->pausedNumbers($company)->pluck('id')->all());
+        $outbound->queue($company, $default, $contact, ['type' => 'text', 'body' => 'Hi']);
+
+        try {
+            $outbound->queue($company, $third, $contact, ['type' => 'text', 'body' => 'Hi']);
+            $this->fail('Paused number should not send');
+        } catch (SubscriptionRequiredException $e) {
+            $this->assertStringContainsString('+254 700 000003 is paused: your Starter plan includes 1 WhatsApp number', $e->getMessage());
+        }
+
+        // The company can choose which number to keep.
+        $this->billing()->chooseNumbers($company, [$third->id]);
+        $this->assertSame([$third->id], $this->billing()->includedNumberIds($company->fresh()));
+
+        // Upgrading un-pauses everything.
+        $this->billing()->recordManual($company->fresh(), 5000, 'B1', $this->plan('business_monthly'));
+        $this->assertCount(0, $this->billing()->pausedNumbers($company->fresh()));
+    }
+
+    public function test_campaign_from_a_paused_number_is_refused(): void
+    {
+        [, $default, $third] = $this->threeNumbers();
+        $this->billing()->recordManual($this->company, 2500, 'S1', $this->plan('starter_monthly'));
+        $template = \App\Models\MessageTemplate::create(['company_id' => $this->company->id, 'name' => 'promo', 'category' => 'marketing', 'language' => 'en', 'status' => 'approved', 'body' => 'Hello']);
+        $campaign = \App\Models\Campaign::create([
+            'company_id' => $this->company->id, 'name' => 'Promo', 'status' => 'draft',
+            'message_template_id' => $template->id, 'whatsapp_phone_number_id' => $third->id,
+        ]);
+
+        $this->expectException(SubscriptionRequiredException::class);
+        app(\App\Services\Campaign\SendCampaignService::class)->handle($campaign);
+    }
+
+    public function test_billing_page_warns_about_smaller_plans_and_lets_you_choose_numbers(): void
+    {
+        [$first, $default, $third] = $this->threeNumbers();
+        Filament::setCurrentPanel('admin');
+        $this->user->assignRole(Role::findOrCreate('admin', 'web'));
+        $this->actingAs($this->user);
+
+        $this->get(Billing::getUrl())
+            ->assertSee('Smaller than what you use')
+            ->assertSee('Only 1 will keep sending')
+            ->assertSee('WhatsApp numbers in your plan')
+            ->assertSee('the ones you tick here keep sending');
+
+        Livewire::test(Billing::class)
+            ->assertSet('keepNumbers', [$default->id, $first->id, $third->id])
+            ->set('keepNumbers', [(string) $third->id])
+            ->call('saveNumbers');
+        $this->assertSame([$third->id], data_get($this->company->fresh()->settings, 'billing_number_ids'));
+
+        $this->billing()->recordManual($this->company->fresh(), 2500, 'S1', $this->plan('starter_monthly'));
+
+        $this->get(Billing::getUrl())->assertSee('2 numbers paused by your plan limit');
+        $this->get('/admin')->assertSee('2 WhatsApp numbers are paused: your Starter plan includes 1.');
+        $this->get('/admin/whats-app-phone-numbers')->assertOk()->assertSee('Paused')->assertSee('Included');
+    }
 }

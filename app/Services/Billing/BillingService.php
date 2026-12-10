@@ -138,9 +138,9 @@ class BillingService
      * ----------------------------------------------------------------- */
 
     /** @return array<string, array{label: string, used: int, limit: ?int}> */
-    public function usage(Company $company): array
+    public function usage(Company $company, ?Plan $plan = null): array
     {
-        $plan = $this->current($company)?->plan;
+        $plan ??= $this->current($company)?->plan;
 
         return [
             'numbers' => ['label' => 'WhatsApp numbers', 'used' => WhatsAppPhoneNumber::forCompany($company)->where('status', 'connected')->count(), 'limit' => $plan?->whatsapp_numbers_limit],
@@ -161,6 +161,85 @@ class BillingService
                 number_format($usage['used'])
             ));
         }
+    }
+
+    /**
+     * What the company has beyond $plan's limits (e.g. before switching to a
+     * smaller plan). Empty when everything fits.
+     *
+     * @return array<string, string> key => human sentence
+     */
+    public function overLimits(Company $company, ?Plan $plan = null): array
+    {
+        $over = [];
+
+        foreach ($this->usage($company, $plan) as $key => $row) {
+            if ($row['limit'] !== null && $row['used'] > $row['limit']) {
+                $over[$key] = sprintf('You have %s %s; this plan includes %s.', number_format($row['used']), str_replace('whatsapp', 'WhatsApp', strtolower($row['label'])), number_format($row['limit']));
+            }
+        }
+
+        return $over;
+    }
+
+    /** Connected numbers, the ones that count towards the plan first. */
+    protected function connectedNumbers(Company $company)
+    {
+        $chosen = array_map('intval', (array) data_get($company->settings, 'billing_number_ids', []));
+
+        return WhatsAppPhoneNumber::forCompany($company)->where('status', 'connected')->get()
+            ->sortBy(fn (WhatsAppPhoneNumber $n) => [in_array($n->id, $chosen, true) ? 0 : 1, $n->is_default ? 0 : 1, $n->id])
+            ->values();
+    }
+
+    /**
+     * IDs of the connected numbers the plan covers. When a company has more
+     * numbers than its plan allows, the ones it picked on the Billing page
+     * (else the default, then the oldest) keep sending; the rest are paused.
+     *
+     * @return array<int, int>
+     */
+    public function includedNumberIds(Company $company): array
+    {
+        $limit = $this->current($company)?->plan?->whatsapp_numbers_limit;
+        $numbers = $this->connectedNumbers($company);
+
+        return ($limit === null ? $numbers : $numbers->take($limit))->pluck('id')->all();
+    }
+
+    /** @return \Illuminate\Support\Collection<int, WhatsAppPhoneNumber> numbers paused by the plan limit */
+    public function pausedNumbers(Company $company)
+    {
+        $included = $this->includedNumberIds($company);
+
+        return $this->connectedNumbers($company)->reject(fn (WhatsAppPhoneNumber $n) => in_array($n->id, $included, true))->values();
+    }
+
+    /** Pick which numbers count towards the plan. */
+    public function chooseNumbers(Company $company, array $ids): void
+    {
+        $company->forceFill(['settings' => array_merge($company->settings ?? [], [
+            'billing_number_ids' => array_values(array_map('intval', $ids)),
+        ])])->saveQuietly();
+    }
+
+    /** @throws SubscriptionRequiredException when $number isn't covered by the plan */
+    public function ensureNumberIncluded(Company $company, WhatsAppPhoneNumber $number): void
+    {
+        if (in_array($number->id, $this->includedNumberIds($company), true)) {
+            return;
+        }
+
+        $plan = $this->current($company)?->plan;
+        $limit = (int) $plan?->whatsapp_numbers_limit;
+
+        throw new SubscriptionRequiredException(sprintf(
+            '%s is paused: your %s plan includes %d WhatsApp %s. Upgrade, or choose which numbers to use, under Billing.',
+            $number->phone_number ?: 'This number',
+            $plan?->display_name ?? 'current',
+            $limit,
+            Str::plural('number', $limit)
+        ));
     }
 
     /* ------------------------------------------------------------------

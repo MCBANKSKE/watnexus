@@ -60,6 +60,10 @@ class SendCampaignService
 
         $phoneNumber = $this->resolvePhoneNumber($campaign);
 
+        if ($company) {
+            app(\App\Services\Billing\BillingService::class)->ensureNumberIncluded($company, $phoneNumber);
+        }
+
         // Fail fast if the variables do not fit the template.
         try {
             $this->builder->build($template, $this->builder->personalise(

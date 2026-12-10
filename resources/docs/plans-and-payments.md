@@ -57,7 +57,12 @@ Your contacts, chats, templates and settings are kept. Incoming messages are sti
 
 ## Limits
 
-If you reach your plan's contact limit, new contacts can't be added or imported until you upgrade. Existing contacts can still be edited. Contacts created by customers messaging you are always saved.
+The free trial includes everything in Business (3 numbers, 50,000 contacts), so you can try it all. If you then choose a smaller plan:
+
+- **WhatsApp numbers:** only as many numbers as your plan includes keep sending. Under **Billing → WhatsApp numbers in your plan**, tick the ones to keep; otherwise your default number is kept. The others stay connected but are **paused**: chat replies, campaigns, OTPs and API messages from them are blocked until you upgrade. Incoming messages still arrive.
+- **Contacts:** you keep all of them, but new contacts can't be added or imported until you're under the limit or upgrade. Existing contacts can still be edited, and contacts created by customers messaging you are always saved.
+
+The Billing page warns you on each plan card if it's smaller than what you use now.
 
 ## Payment didn't go through?
 

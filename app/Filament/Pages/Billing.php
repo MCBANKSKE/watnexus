@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Models\Company;
 use App\Models\Payment;
 use App\Models\Plan;
+use App\Models\WhatsAppPhoneNumber;
 use App\Services\Billing\BillingService;
 use App\Services\Billing\MpesaClient;
 use BackedEnum;
@@ -37,9 +38,13 @@ class Billing extends Page
 
     public ?int $pendingPaymentId = null;
 
+    /** @var array<int, int|string> numbers that keep sending when the plan allows fewer */
+    public array $keepNumbers = [];
+
     public function mount(): void
     {
         $company = $this->company();
+        $this->keepNumbers = $company ? $this->billing()->includedNumberIds($company) : [];
         $this->phone = (string) (BillingService::mpesaPhone($company?->phone) ? '0'.substr(BillingService::mpesaPhone($company->phone), 3) : '');
         $this->pendingPaymentId = Payment::query()->where('method', 'stk')->where('status', 'pending')
             ->where('created_at', '>=', now()->subMinutes(5))->latest()->value('id');
@@ -83,6 +88,55 @@ class Billing extends Page
     public function payments(): Collection
     {
         return Payment::query()->with('plan')->latest()->limit(20)->get();
+    }
+
+    #[Computed]
+    public function numbers(): Collection
+    {
+        return WhatsAppPhoneNumber::query()->where('status', 'connected')->orderByDesc('is_default')->orderBy('id')->get();
+    }
+
+    #[Computed]
+    public function pausedNumberIds(): array
+    {
+        return $this->billing()->pausedNumbers($this->company())->pluck('id')->all();
+    }
+
+    /** Smallest number limit among the plans, to decide whether the picker matters. */
+    #[Computed]
+    public function smallestNumberLimit(): ?int
+    {
+        return $this->plans->pluck('whatsapp_numbers_limit')->filter(fn ($l) => $l !== null)->min();
+    }
+
+    /** @return array<string, string> */
+    public function overLimits(Plan $plan): array
+    {
+        return $this->billing()->overLimits($this->company(), $plan);
+    }
+
+    /** Save which numbers keep sending on a plan with fewer numbers. */
+    public function saveNumbers(): void
+    {
+        $ids = $this->numbers->pluck('id')->intersect(array_map('intval', $this->keepNumbers))->values()->all();
+
+        if ($ids === []) {
+            Notification::make()->title('Choose at least one number')->warning()->send();
+
+            return;
+        }
+
+        $this->billing()->chooseNumbers($this->company(), $ids);
+        $this->keepNumbers = $this->billing()->includedNumberIds($this->company()->fresh());
+        unset($this->pausedNumberIds);
+
+        $limit = $this->state['plan']?->whatsapp_numbers_limit;
+        Notification::make()
+            ->title('Numbers saved')
+            ->body($limit !== null && count($ids) > $limit
+                ? "Your plan includes {$limit}, so only the first {$limit} you ticked will send."
+                : null)
+            ->success()->send();
     }
 
     #[Computed]
@@ -183,6 +237,7 @@ class Billing extends Page
 
     protected function resetComputed(): void
     {
-        unset($this->state, $this->renewPlan, $this->usage, $this->payments, $this->pendingPayment);
+        unset($this->state, $this->renewPlan, $this->usage, $this->payments, $this->pendingPayment, $this->pausedNumberIds);
+        $this->keepNumbers = $this->billing()->includedNumberIds($this->company()->fresh());
     }
 }

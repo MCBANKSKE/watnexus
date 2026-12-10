@@ -77,6 +77,20 @@
                         <li>{{ $p->contacts_limit ? number_format($p->contacts_limit) : 'Unlimited' }} contacts</li>
                         <li>Campaigns, shared inbox &amp; OTP API</li>
                     </ul>
+                    @if ($over = $this->overLimits($p))
+                        <div class="bl-over">
+                            <strong>Smaller than what you use</strong>
+                            @foreach ($over as $key => $line)
+                                <span>{{ $line }}</span>
+                            @endforeach
+                            @if (isset($over['numbers']))
+                                <span>Only {{ $p->whatsapp_numbers_limit }} will keep sending — <a href="#bl-numbers" class="bl-link">choose which</a>.</span>
+                            @endif
+                            @if (isset($over['contacts']))
+                                <span>Your contacts are kept, but you can't add new ones.</span>
+                            @endif
+                        </div>
+                    @endif
                     <x-filament::button
                         wire:click="pay({{ $p->id }})"
                         wire:loading.attr="disabled"
@@ -98,6 +112,46 @@
             @endforeach
         </div>
     </x-filament::section>
+
+    {{-- Numbers on smaller plans --}}
+    @if ($this->smallestNumberLimit !== null && $this->numbers->count() > $this->smallestNumberLimit)
+        <x-filament::section id="bl-numbers">
+            <x-slot name="heading">WhatsApp numbers in your plan</x-slot>
+            <x-slot name="description">
+                You have {{ $this->numbers->count() }} connected numbers.
+                @if ($plan?->whatsapp_numbers_limit !== null && ! $plan->isTrial())
+                    Your {{ $plan->display_name }} plan includes {{ $plan->whatsapp_numbers_limit }}; the others are paused and can't send until you upgrade.
+                @else
+                    If you choose a plan with fewer numbers, the ones you tick here keep sending and the others are paused.
+                @endif
+            </x-slot>
+
+            @if ($this->pausedNumberIds)
+                <div class="bl-alert">{{ count($this->pausedNumberIds) }} {{ \Illuminate\Support\Str::plural('number', count($this->pausedNumberIds)) }} paused by your plan limit. Messages from {{ count($this->pausedNumberIds) === 1 ? 'it' : 'them' }}, including chat replies, campaigns and OTPs, are blocked.</div>
+            @endif
+
+            <div class="bl-numbers">
+                @foreach ($this->numbers as $n)
+                    <label class="bl-number">
+                        <input type="checkbox" value="{{ $n->id }}" wire:model="keepNumbers">
+                        <span>
+                            <strong>{{ $n->phone_number }}</strong>
+                            <small>{{ $n->display_name ?: '—' }}{{ $n->is_default ? ' · default' : '' }}</small>
+                        </span>
+                        @if (in_array($n->id, $this->pausedNumberIds, true))
+                            <span class="bl-badge bl-badge--failed">Paused</span>
+                        @else
+                            <span class="bl-badge bl-badge--paid">Sending</span>
+                        @endif
+                    </label>
+                @endforeach
+            </div>
+            <p class="bl-muted" style="margin-top: .6rem;">Untick the numbers you can do without. If more are ticked than your plan includes, the default number counts first, then the oldest.</p>
+            <div style="margin-top: 1rem;">
+                <x-filament::button color="gray" wire:click="saveNumbers" wire:target="saveNumbers">Save numbers</x-filament::button>
+            </div>
+        </x-filament::section>
+    @endif
 
     {{-- Paybill --}}
     <x-filament::section>
@@ -200,7 +254,7 @@
         .bl-price small { font-size: .8rem; font-weight: 500; opacity: .65; }
         .bl-save { margin: 0; font-size: .78rem; font-weight: 700; color: #15803d; }
         .dark .bl-save { color: #4ade80; }
-        .bl-card ul { margin: .25rem 0 .5rem; padding: 0; list-style: none; display: grid; gap: .3rem; font-size: .85rem; flex: 1; }
+        .bl-card ul { margin: .25rem 0 .5rem; padding: 0; list-style: none; display: grid; align-content: start; gap: .3rem; font-size: .85rem; flex: 1; }
         .bl-card li::before { content: '✓'; color: #25d366; font-weight: 700; margin-right: .45rem; }
         .bl-pay { width: 100%; }
         .bl-muted { margin: 0; font-size: .8rem; opacity: .7; }
@@ -228,6 +282,13 @@
         .bl-badge--failed, .bl-badge--cancelled { background: rgba(239, 68, 68, .14); color: #b91c1c; }
         .bl-badge--pending { background: rgba(59, 130, 246, .14); color: #1d4ed8; }
         .dark .bl-badge--paid { color: #4ade80; } .dark .bl-badge--failed, .dark .bl-badge--cancelled { color: #fca5a5; } .dark .bl-badge--pending { color: #93c5fd; }
+        .bl-over { display: grid; gap: .2rem; padding: .6rem .75rem; border-radius: .6rem; background: rgba(245, 158, 11, .12); color: #92400e; font-size: .78rem; line-height: 1.4; }
+        .dark .bl-over { color: #fcd34d; }
+        .bl-numbers { display: grid; gap: .5rem; }
+        .bl-number { display: flex; align-items: center; gap: .75rem; padding: .6rem .8rem; border-radius: .6rem; border: 1px solid rgba(127, 127, 127, .25); cursor: pointer; }
+        .bl-number > span:nth-of-type(1) { display: grid; flex: 1; min-width: 0; }
+        .bl-number small { opacity: .65; }
+        .bl-number input { width: 1.05rem; height: 1.05rem; accent-color: #25d366; }
         @media (max-width: 900px) { .bl-paybill, .bl-two { grid-template-columns: minmax(0, 1fr); } }
     </style>
 </x-filament-panels::page>

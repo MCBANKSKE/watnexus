@@ -91,6 +91,7 @@ class OutboundMessageService
         bool $sendNow = false,
     ): Message {
         app(BillingService::class)->ensureCanSend($company);
+        app(BillingService::class)->ensureNumberIncluded($company, $sender);
 
         $conversation = Conversation::withoutGlobalScope(CompanyScope::class)->firstOrCreate(
             [
