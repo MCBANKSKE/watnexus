@@ -124,4 +124,15 @@ class BusinessProfileTest extends TestCase
 
         $this->actingAs($this->user)->get('/admin/business-profile')->assertOk()->assertSee('No connected WhatsApp number');
     }
+
+    public function test_permission_errors_explain_how_to_fix(): void
+    {
+        Http::fake(['*' => Http::response(['error' => ['message' => '(#10) Application does not have permission for this action', 'code' => 10]], 403)]);
+
+        $this->actingAs($this->user)
+            ->get('/admin/business-profile')
+            ->assertOk()
+            ->assertSee('How to fix:')
+            ->assertSee('whatsapp_business_management');
+    }
 }
