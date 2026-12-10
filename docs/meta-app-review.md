@@ -13,9 +13,9 @@ App Review is submitted by the app owner at **developers.facebook.com → your a
 | ☐ | **Business verification** completed for the business portfolio that owns the app | business.facebook.com → Security Center |
 | ☐ | **Tech Provider** onboarding started/completed (needed to onboard other businesses) | App dashboard → WhatsApp → Partner / Tech Provider |
 | ☐ | App icon (1024×1024), category (*Business and pages*), contact email | App settings → Basic |
-| ☐ | Privacy Policy URL `https://watnexus.markclinton.space/privacy-policy` | App settings → Basic |
-| ☐ | Terms of Service URL `https://watnexus.markclinton.space/terms-of-service` | App settings → Basic |
-| ☐ | User data deletion → *Data deletion instructions URL* `https://watnexus.markclinton.space/data-deletion` | App settings → Basic |
+| ☐ | Privacy Policy URL `https://wat-nexus.com/privacy-policy` | App settings → Basic |
+| ☐ | Terms of Service URL `https://wat-nexus.com/terms-of-service` | App settings → Basic |
+| ☐ | User data deletion → *Data deletion instructions URL* `https://wat-nexus.com/data-deletion` | App settings → Basic |
 | ☐ | Data-deletion page reachable (it describes the built-in **Account settings → Delete account** flow) | — |
 | ☐ | Embedded Signup configuration created; `.env` has `WHATSAPP_APP_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_OAUTH_CONFIG_ID`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | — |
 | ☐ | Webhook verified, fields **messages** and **message_template_status_update** subscribed | WhatsApp → Configuration |
@@ -66,7 +66,7 @@ Record at 1080p, browser in **English**, zoom so text is readable. Add short cap
 
 | Scene | What to do on screen | Caption |
 |---|---|---|
-| 1 | Open `https://watnexus.markclinton.space`, click **Get started**, register, fill **Company details**, **Finish setup**. | "A business creates a WatNexus account." |
+| 1 | Open `https://wat-nexus.com`, click **Get started**, register, fill **Company details**, **Finish setup**. | "A business creates a WatNexus account." |
 | 2 | Dashboard → **Connect WhatsApp** → **Continue with Facebook**. Complete Meta's popup: business portfolio → WhatsApp Business Account → display name → phone number → verify code. | "The business connects its own WhatsApp Business Account with Embedded Signup (whatsapp_business_management)." |
 | 3 | Redirected to **WhatsApp Accounts** → open the account → **Phone numbers** tab: number shows **connected** and **Default sender**. | "WatNexus reads the account's phone numbers and registers the number." |
 | 4 | **Message Templates → New message template**: name `order_update`, category *Utility*, body `Hi {{1}}, your order {{2}} is ready for pickup.`, sample values `Jane`, `A-1001` → Save → **Submit to Meta**. Show status **pending**; (cut) later show **approved**. | "The business creates a template and submits it to Meta for review (whatsapp_business_management)." |
@@ -83,7 +83,7 @@ Tips:
 
 ## 5. Reviewer instructions (paste into "Testing instructions")
 
-> 1. Go to https://watnexus.markclinton.space/login
+> 1. Go to https://wat-nexus.com/login
 > 2. Log in with: **Email:** reviewer@yourdomain.com  **Password:** (set a strong temporary password)
 > 3. This account belongs to a test company that already has a WhatsApp number connected.
 > 4. To test sending: open **Bulk Campaigns**, open the campaign "App Review demo" and click **Send now**, or create a new campaign with the approved template `order_update`.
