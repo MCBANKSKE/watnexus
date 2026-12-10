@@ -106,9 +106,9 @@
 
 <!-- 1. Hook (first second matters on TikTok) -->
 <section class="scene" data-start="0" data-end="3.6">
-  <p class="hook a" data-in="0" data-from="pop">Still running your business from</p>
-  <p class="hook a" data-in="0.45" data-from="pop" style="margin-top:20px"><span class="hl">ONE</span> phone? 📱</p>
-  <p class="sub a" data-in="1.4" style="font-size:44px;margin-top:50px">Here's what it's costing you 👇</p>
+  <p class="hook a" data-in="-1">Still running your business from</p>
+  <p class="hook a" data-in="-1" style="margin-top:20px"><span class="hl">ONE</span> phone? 📱</p>
+  <p class="sub a" data-in="1.0" style="font-size:44px;margin-top:50px">Here's what it's costing you 👇</p>
 </section>
 
 <!-- 2. One phone -->
@@ -236,7 +236,7 @@
   <h2 class="h a" data-in="0.6" style="margin-top:50px">Try it <span class="grad">free for 7 days.</span></h2>
   <p class="sub a" data-in="1.0">No payment needed. Connect your number in minutes.</p>
   <div class="a" data-in="1.5" data-from="pop"><span class="cta-btn">wat-nexus.com</span></div>
-  <p class="bio a" data-in="2.2">🔗 Link in bio</p>
+  <p class="bio a" data-in="2.2">✓ Official WhatsApp API &nbsp;·&nbsp; ✓ Pay with M-Pesa</p>
 </section>
 
 <script>
@@ -279,7 +279,7 @@ function render(t) {
     const lt = t - s.start, len = s.end - s.start;
     if (lt < -0.01 || lt > len) { s.el.style.display = 'none'; continue; }
     s.el.style.display = 'flex';
-    const fin = ease(clamp(lt / 0.3)), fout = s.end >= DURATION ? 1 : 1 - ease(clamp((lt - (len - 0.3)) / 0.3));
+    const fin = s.start === 0 ? 1 : ease(clamp(lt / 0.3)), fout = s.end >= DURATION ? 1 : 1 - ease(clamp((lt - (len - 0.3)) / 0.3));
     s.el.style.opacity = Math.min(fin, fout);
     s.el.style.transform = `translateY(${(1 - fin) * 30 - (1 - fout) * 30}px)`;
 
