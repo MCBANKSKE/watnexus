@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Notifications;
+
+use App\Models\Company;
+use App\Models\CompanySubscription;
+use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Notifications\Notification;
+
+/**
+ * "Your plan ends soon" / "Your plan has ended" email with Paybill details.
+ */
+class SubscriptionReminder extends Notification
+{
+    public function __construct(
+        public Company $company,
+        public CompanySubscription $subscription,
+        public string $kind, // ending | ended
+    ) {}
+
+    public function via(object $notifiable): array
+    {
+        return ['mail'];
+    }
+
+    public function toMail(object $notifiable): MailMessage
+    {
+        $plan = $this->subscription->plan;
+        $isTrial = $plan?->isTrial();
+        $what = $isTrial ? 'free trial' : ($plan?->display_name ?? 'WatNexus').' plan';
+        $ends = ($isTrial ? ($this->subscription->trial_ends_at ?? $this->subscription->ends_at) : $this->subscription->ends_at)?->format('l, j M Y');
+
+        $mail = (new MailMessage)
+            ->subject($this->kind === 'ending'
+                ? "Your WatNexus {$what} ends on {$ends}"
+                : "Your WatNexus {$what} has ended")
+            ->greeting('Hello '.($notifiable->name ?? '').'!')
+            ->line($this->kind === 'ending'
+                ? "The {$what} for {$this->company->name} ends on {$ends}. Pay now to keep sending messages without interruption."
+                : "The {$what} for {$this->company->name} has ended, so WatNexus can't send messages for you until you pay. Your contacts, chats and templates are safe.")
+            ->action('Pay with M-Pesa', url('/admin/billing'));
+
+        if ($paybill = config('services.mpesa.shortcode')) {
+            $mail->line("Or pay from the M-Pesa menu: Lipa na M-Pesa → Pay Bill → Business number {$paybill} → Account number {$this->company->billing_account}. Payments are matched automatically.");
+        }
+
+        return $mail;
+    }
+}

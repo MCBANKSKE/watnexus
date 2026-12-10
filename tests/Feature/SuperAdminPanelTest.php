@@ -107,7 +107,12 @@ class SuperAdminPanelTest extends TestCase
             "/super-admin/api-request-logs/{$logId}",
             '/super-admin/webhook-events',
             "/super-admin/webhook-events/{$r['event']->id}",
+            '/super-admin/payments',
         ];
+
+        app(\App\Services\Billing\BillingService::class)->handlePaybill([
+            'TransID' => 'UNMATCHED1', 'TransAmount' => '2500', 'BillRefNumber' => 'TYPO1', 'MSISDN' => '254700000000',
+        ]);
 
         foreach ($urls as $url) {
             $response = $this->actingAs($this->admin)->get($url);
@@ -117,6 +122,7 @@ class SuperAdminPanelTest extends TestCase
         $this->actingAs($this->admin)->get('/super-admin/companies')->assertSee('Acme Retail');
         $this->actingAs($this->admin)->get('/super-admin/messages')->assertSee('Message undeliverable');
         $this->actingAs($this->admin)->get('/super-admin/system-health')->assertSee('SendWhatsAppMessageJob');
+        $this->actingAs($this->admin)->get('/super-admin/payments')->assertSee('UNMATCHED1')->assertSee('— unmatched —');
     }
 
     public function test_company_users_cannot_open_the_super_admin_panel(): void

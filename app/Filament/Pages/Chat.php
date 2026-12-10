@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Exceptions\SubscriptionRequiredException;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -11,6 +12,7 @@ use App\Services\Messaging\OutboundMessageService;
 use App\Services\Messaging\TemplateComponentBuilder;
 use App\Services\WhatsApp\Messaging\MarkMessageAsReadService;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Database\Eloquent\Builder;
@@ -608,13 +610,25 @@ class Chat extends Page
             return;
         }
 
-        app(OutboundMessageService::class)->queue(
-            $conversation->company()->first(),
-            $sender,
-            $contact,
-            $attributes,
-            auth()->id()
-        );
+        try {
+            app(OutboundMessageService::class)->queue(
+                $conversation->company()->first(),
+                $sender,
+                $contact,
+                $attributes,
+                auth()->id()
+            );
+        } catch (SubscriptionRequiredException $e) {
+            Notification::make()
+                ->title('Message not sent')
+                ->body($e->getMessage())
+                ->danger()
+                ->persistent()
+                ->actions([Action::make('billing')->label('Go to Billing')->button()->url(Billing::getUrl())])
+                ->send();
+
+            return;
+        }
 
         if ($conversation->status !== 'open') {
             $conversation->update(['status' => 'open']);

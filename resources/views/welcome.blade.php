@@ -351,7 +351,8 @@ curl -X POST {{ url('/api/v1/otp/verify') }} \
             <div class="section-head" data-reveal>
                 <span class="kicker">Pricing</span>
                 <h2>Simple, transparent pricing</h2>
-                <p>{{ $plans->isNotEmpty() ? 'Pay WatNexus for the platform.' : 'WatNexus is free while in early access.' }} WhatsApp's own message fees are billed by Meta to your WhatsApp account at cost, with no markup.</p>
+                @php $trial = $plans->first(fn ($plan) => $plan->isTrial()); @endphp
+                <p>{{ $plans->isNotEmpty() ? ($trial ? 'Try everything free for '.$trial->trialDays().' days, then pay WatNexus for the platform with M-Pesa.' : 'Pay WatNexus for the platform.') : 'WatNexus is free while in early access.' }} WhatsApp's own message fees are billed by Meta to your WhatsApp account at cost, with no markup.</p>
             </div>
 
             @if ($plans->isNotEmpty())
@@ -362,12 +363,15 @@ curl -X POST {{ url('/api/v1/otp/verify') }} \
                             <h3>{{ $plan->display_name }}</h3>
                             @if ($plan->description)<p>{{ $plan->description }}</p>@endif
                             <div class="plan__price">
-                                @if ((float) $plan->price === 0.0)
+                                @if ($plan->isTrial())
+                                    <b>Free</b><span>for {{ $plan->trialDays() }} days</span>
+                                @elseif ((float) $plan->price === 0.0)
                                     <b>Free</b>
                                 @else
                                     <small>{{ $plan->currency }}</small><b>{{ number_format((float) $plan->price, (float) $plan->price == floor((float) $plan->price) ? 0 : 2) }}</b><span>/ {{ $plan->billing_interval === 'yearly' ? 'year' : 'month' }}</span>
                                 @endif
                             </div>
+                            @if ($plan->features['savings'] ?? null)<p class="plan__save">{{ $plan->features['savings'] }}</p>@endif
                             <ul>
                                 <li>{!! $check !!} {{ $limit($plan->whatsapp_numbers_limit, 'WhatsApp number') }}</li>
                                 <li>{!! $check !!} {{ $limit($plan->messages_limit, 'message', ' / month') }}</li>
@@ -375,7 +379,7 @@ curl -X POST {{ url('/api/v1/otp/verify') }} \
                                 <li>{!! $check !!} {{ $limit($plan->users_limit, 'team member') }}</li>
                                 <li>{!! $check !!} {{ $limit($plan->otp_limit, 'OTP code', ' / month') }}</li>
                             </ul>
-                            <a class="btn {{ $plan->is_default ? 'btn--primary' : 'btn--ghost' }}" href="{{ route('register') }}">Get started</a>
+                            <a class="btn {{ $plan->is_default ? 'btn--primary' : 'btn--ghost' }}" href="{{ route('register') }}">{{ $trial ? 'Start free trial' : 'Get started' }}</a>
                         </article>
                     @endforeach
                 </div>

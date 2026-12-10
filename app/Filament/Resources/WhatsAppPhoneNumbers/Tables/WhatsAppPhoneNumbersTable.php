@@ -33,6 +33,20 @@ class WhatsAppPhoneNumbersTable
                     ])
                     ->sortable(),
 
+                TextColumn::make('plan_status')
+                    ->label('Plan')
+                    ->badge()
+                    ->state(function (WhatsAppPhoneNumber $record): ?string {
+                        if ($record->status !== 'connected' || ! ($company = auth()->user()?->activeCompany())) {
+                            return null;
+                        }
+
+                        return in_array($record->id, app(\App\Services\Billing\BillingService::class)->includedNumberIds($company), true) ? 'Included' : 'Paused';
+                    })
+                    ->color(fn (?string $state) => $state === 'Paused' ? 'danger' : 'success')
+                    ->tooltip(fn (?string $state) => $state === 'Paused' ? 'Your plan includes fewer numbers. Upgrade or choose numbers under Billing.' : null)
+                    ->placeholder('-'),
+
                 TextColumn::make('quality_rating')
                     ->label('Quality')
                     ->badge()

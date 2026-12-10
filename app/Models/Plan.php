@@ -78,4 +78,33 @@ class Plan extends Model
             false
         );
     }
+
+    public function isTrial(): bool
+    {
+        return (bool) data_get($this->features, 'trial', false);
+    }
+
+    public function trialDays(): int
+    {
+        return (int) data_get($this->features, 'trial_days', 7);
+    }
+
+    /** End of one billing period that starts at $from. */
+    public function periodEndFrom(\Carbon\CarbonInterface $from): \Carbon\CarbonInterface
+    {
+        $from = \Illuminate\Support\Carbon::instance($from);
+
+        return $this->billing_interval === 'yearly' ? $from->copy()->addYearNoOverflow() : $from->copy()->addMonthNoOverflow();
+    }
+
+    public function periodLabel(): string
+    {
+        return $this->billing_interval === 'yearly' ? 'year' : 'month';
+    }
+
+    /** Paid plans a company can buy, cheapest first. */
+    public static function purchasable()
+    {
+        return static::query()->where('is_active', true)->where('price', '>', 0)->orderBy('sort_order')->orderBy('price')->get();
+    }
 }
