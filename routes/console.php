@@ -101,7 +101,7 @@ Artisan::command('billing:check-subscriptions', function () {
 /*
 | Billing: tell Safaricom where to send Paybill payments. Run once per environment.
 */
-Artisan::command('billing:register-c2b-urls', function (\App\Services\Billing\MpesaClient $mpesa) {
+Artisan::command('billing:register-c2b-urls {--c2b-version= : v1 or v2 (default: MPESA_C2B_VERSION, then the other one)}', function (\App\Services\Billing\MpesaClient $mpesa) {
     $token = \App\Services\Billing\MpesaClient::callbackToken();
     $confirm = route('billing.callbacks.c2b.confirm', $token);
     $validate = route('billing.callbacks.c2b.validate', $token);
@@ -115,16 +115,45 @@ Artisan::command('billing:register-c2b-urls', function (\App\Services\Billing\Mp
     $this->line("Validation URL:   {$validate}");
 
     try {
-        $response = $mpesa->registerC2bUrls($confirm, $validate);
+        $mpesa->forgetToken();
+        $mpesa->accessToken();
+        $this->line('Access token: OK (consumer key and secret accepted)');
     } catch (\RuntimeException $e) {
-        $this->error($e->getMessage());
+        $this->error('Access token: FAILED. Check MPESA_CONSUMER_KEY / MPESA_CONSUMER_SECRET and MPESA_ENV.');
 
         return 1;
     }
 
-    $this->info($response['ResponseDescription'] ?? 'Registered.');
+    $preferred = $this->option('c2b-version') ?: (config('services.mpesa.c2b_version') === 'v2' ? 'v2' : 'v1');
+    $versions = $this->option('c2b-version') ? [$preferred] : array_unique([$preferred, $preferred === 'v1' ? 'v2' : 'v1']);
 
-    return 0;
+    foreach ($versions as $version) {
+        try {
+            $response = $mpesa->registerC2bUrls($confirm, $validate, $version);
+            $this->info("Registered with C2B {$version}: ".($response['ResponseDescription'] ?? 'Success'));
+            if ($version !== config('services.mpesa.c2b_version', 'v1')) {
+                $this->warn("Set MPESA_C2B_VERSION={$version} in .env so future registrations use it.");
+            }
+
+            return 0;
+        } catch (\App\Services\Billing\InvalidMpesaTokenException $e) {
+            $this->error($e->getMessage());
+        } catch (\RuntimeException $e) {
+            $this->error($e->getMessage());
+
+            return 1;
+        }
+    }
+
+    $this->newLine();
+    $this->warn('Your keys work, but this Daraja app is not allowed to register Paybill URLs. Check on developer.safaricom.co.ke:');
+    $this->line('  1. My Apps → your production (Go-Live) app → Products: it must include "C2B" (Customer To Business Register URL), not only "M-Pesa Express".');
+    $this->line("  2. The app is linked to Paybill {$mpesa->shortcode()} (Go-Live was done for this shortcode).");
+    $this->line('  3. MPESA_CONSUMER_KEY / MPESA_CONSUMER_SECRET are that app\'s production keys, not a sandbox app\'s.');
+    $this->line('If the app only offers M-Pesa Express, ask Safaricom (apisupport@safaricom.co.ke) to add C2B to it for this Paybill, then run this again.');
+    $this->line('Until then, STK prompts still work; Paybill payments without a prompt will not be matched automatically.');
+
+    return 1;
 })->purpose('Register the M-Pesa Paybill confirmation and validation URLs');
 
 Schedule::command('billing:check-subscriptions')->everyFifteenMinutes()->withoutOverlapping();

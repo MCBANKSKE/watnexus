@@ -515,4 +515,34 @@ class BillingTest extends TestCase
         $this->get('/admin')->assertSee('2 WhatsApp numbers are paused: your Starter plan includes 1.');
         $this->get('/admin/whats-app-phone-numbers')->assertOk()->assertSee('Paused')->assertSee('Included');
     }
+
+    public function test_register_command_falls_back_to_c2b_v2_when_v1_rejects_the_token(): void
+    {
+        $this->fakeMpesa([
+            'https://sandbox.safaricom.co.ke/mpesa/c2b/v1/registerurl' => Http::response(['errorCode' => '404.001.03', 'errorMessage' => 'Invalid Access Token'], 404),
+            'https://sandbox.safaricom.co.ke/mpesa/c2b/v2/registerurl' => Http::response(['ResponseCode' => '0', 'ResponseDescription' => 'Success']),
+        ]);
+
+        $this->artisan('billing:register-c2b-urls')
+            ->expectsOutputToContain('Access token: OK')
+            ->expectsOutputToContain('Invalid Access Token')
+            ->expectsOutputToContain('Registered with C2B v2: Success')
+            ->expectsOutputToContain('Set MPESA_C2B_VERSION=v2')
+            ->assertSuccessful();
+    }
+
+    public function test_register_command_explains_a_missing_c2b_product(): void
+    {
+        $this->fakeMpesa([
+            'https://sandbox.safaricom.co.ke/mpesa/c2b/*' => Http::response(['errorCode' => '404.001.03', 'errorMessage' => 'Invalid Access Token'], 404),
+        ]);
+
+        $this->artisan('billing:register-c2b-urls')
+            ->expectsOutputToContain('this Daraja app is not allowed to register Paybill URLs')
+            ->expectsOutputToContain('must include "C2B"')
+            ->assertFailed();
+
+        // Fresh token tried before giving up: 1 for the check + 1 retry per version.
+        Http::assertSentCount(1 + 2 * 2 + 2);
+    }
 }
