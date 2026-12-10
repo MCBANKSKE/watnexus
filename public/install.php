@@ -5,11 +5,29 @@
  * Complete setup for new installations with terminal-style interface
  */
 
-// Enable error reporting
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', 0);
 
-$password = 'admin123';
+/*
+ * The installer is DISABLED unless INSTALLER_PASSWORD (16+ characters) is set
+ * in .env. Set it only while you need the installer, then remove it again.
+ */
+$password = (function (): string {
+    $env = @file_get_contents(dirname(__DIR__).'/.env') ?: '';
+    if (preg_match('/^INSTALLER_PASSWORD=(.*)$/m', $env, $m)) {
+        return trim(trim($m[1]), "\"'");
+    }
+    return '';
+})();
+
+if (strlen($password) < 16) {
+    http_response_code(404);
+    exit;
+}
+
+if (isset($_POST['password']) && ! hash_equals($password, (string) $_POST['password'])) {
+    usleep(random_int(500000, 1500000)); // slow down guessing
+}
 
 // Optional: Restrict to specific IPs (comma-separated). Leave empty to allow all.
 $allowedIps = []; // e.g., ['192.168.1.1', '10.0.0.1']
@@ -147,7 +165,7 @@ $commands = [
 if ($_POST && isset($_POST['command'])) {
     header('Content-Type: application/json');
     
-    if (!isset($_POST['password']) || $_POST['password'] !== $password) {
+    if (!isset($_POST['password']) || ! hash_equals($password, (string) $_POST['password'])) {
         echo json_encode(['success' => false, 'output' => "❌ Incorrect password!\n"]);
         exit;
     }
@@ -454,7 +472,7 @@ if ($_POST && isset($_POST['command'])) {
 
 // Handle initial password check
 $authenticated = false;
-if ($_POST && isset($_POST['password']) && $_POST['password'] === $password) {
+if ($_POST && isset($_POST['password']) && hash_equals($password, (string) $_POST['password'])) {
     $authenticated = true;
 }
 

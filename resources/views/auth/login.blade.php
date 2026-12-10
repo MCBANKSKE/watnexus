@@ -1,6 +1,7 @@
 @extends('layouts.site')
 
 @section('title', 'Log in — WatNexus')
+@section('description', 'Log in to WatNexus to manage your WhatsApp Business numbers, campaigns, templates and customer chats.')
 
 @section('content')
 <section class="auth-shell">

@@ -1,6 +1,7 @@
 @extends('layouts.site')
 
 @section('title', 'WatNexus — WhatsApp Business messaging, OTP & bulk campaigns')
+@section('description', 'Send WhatsApp bulk campaigns, OTP codes and notifications from one platform. Connect your WhatsApp Business number in minutes on the official Cloud API.')
 
 @php
     $check = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';

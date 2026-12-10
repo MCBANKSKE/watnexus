@@ -13,6 +13,9 @@ use App\Http\Controllers\SearchController;
 use App\Http\Controllers\WhatsAppOAuthController;
 use App\Http\Controllers\WhatsApp\WhatsAppAuthController;
 
+Route::get('/robots.txt', [\App\Http\Controllers\SeoController::class, 'robots'])->name('robots');
+Route::get('/sitemap.xml', [\App\Http\Controllers\SeoController::class, 'sitemap'])->name('sitemap');
+
 Route::get('/', function () {
     return view('welcome');
 })->name('home');

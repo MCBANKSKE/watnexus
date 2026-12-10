@@ -4,12 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@yield('title', 'WatNexus — WhatsApp Business messaging, OTP & bulk campaigns')</title>
-    <meta name="description" content="@yield('description', 'Connect your WhatsApp Business number in minutes, send personalised bulk campaigns and deliver OTP codes and notifications from your own systems with one API.')">
-    <meta property="og:title" content="@yield('title', 'WatNexus')">
-    <meta property="og:description" content="@yield('description', 'WhatsApp Business messaging, OTP and bulk campaigns for every business.')">
-    <meta name="theme-color" content="#25d366">
-    <link rel="icon" type="image/png" href="{{ asset('assets/images/favicon.png') }}">
+    @include('partials.seo')
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
