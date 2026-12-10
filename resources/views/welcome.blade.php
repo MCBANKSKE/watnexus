@@ -4,6 +4,8 @@
 @section('description', 'Send WhatsApp bulk campaigns, OTP codes and notifications from one platform. Connect your WhatsApp Business number in minutes on the official Cloud API.')
 
 @php
+    $plans = rescue(fn () => \App\Models\Plan::query()->where('is_active', true)->orderBy('sort_order')->orderBy('price')->get(), collect(), false);
+    $limit = fn ($value, string $unit, string $suffix = '') => ($value === null ? 'Unlimited '.\Illuminate\Support\Str::plural($unit) : number_format($value).' '.\Illuminate\Support\Str::plural($unit, $value)).$suffix;
     $check = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
 @endphp
 
@@ -12,7 +14,7 @@
     <section class="hero">
         <div class="wrap hero__grid">
             <div data-reveal>
-                <span class="eyebrow"><i></i> Official WhatsApp Business Platform</span>
+                <span class="eyebrow"><i></i> Meta Tech Provider · Official WhatsApp Business Platform</span>
                 <h1>Every customer conversation, <em>one WhatsApp nexus.</em></h1>
                 <p class="lead">Connect your WhatsApp Business number in minutes, send personalised bulk campaigns, and deliver OTP codes and notifications from your own systems — all from one platform.</p>
                 <div class="hero__ctas">
@@ -123,8 +125,88 @@
         </div>
     </section>
 
+    {{-- ================= PRODUCT TOUR ================= --}}
+    <section class="section section--soft" id="tour">
+        <div class="wrap">
+            <div class="section-head" data-reveal>
+                <span class="kicker">Take a look inside</span>
+                <h2>One dashboard for chats, campaigns and code</h2>
+                <p>Your team replies to customers, marketing sends campaigns and developers plug in the API, all on the same WhatsApp number.</p>
+            </div>
+
+            <div class="tour" data-tabs data-reveal>
+                <div class="tour__tabs" role="tablist" aria-label="Product tour">
+                    <button type="button" role="tab" data-tab="inbox" aria-selected="true">💬 Team inbox</button>
+                    <button type="button" role="tab" data-tab="campaigns" aria-selected="false">📣 Campaigns</button>
+                    <button type="button" role="tab" data-tab="api" aria-selected="false">⚡ API &amp; webhooks</button>
+                </div>
+
+                <div class="tour__frame">
+                    <div class="tour__chrome"><i></i><i></i><i></i><span>wat-nexus.com/admin</span></div>
+
+                    {{-- Inbox --}}
+                    <div class="mock mock--inbox" data-panel="inbox">
+                        <aside class="mock-list">
+                            <div class="mock-search">Search chats…</div>
+                            @foreach ([['Jane Wanjiku', 'Yes please! Deliver to Westlands 🙌', '2', '#0a8f4f'], ['Peter Otieno', '📷 Photo: My receipt', '', '#2f6bff'], ['Amina Hassan', 'Thank you, received!', '', '#c2410c'], ['Brian K.', 'Is the offer still on?', '1', '#7c3aed']] as [$n, $m, $u, $c])
+                                <div class="mock-conv {{ $loop->first ? 'is-active' : '' }}">
+                                    <span class="mock-av" style="background: {{ $c }}">{{ mb_substr($n, 0, 1) }}</span>
+                                    <span class="mock-conv__text"><b>{{ $n }}</b><small>{{ $m }}</small></span>
+                                    @if ($u)<span class="mock-badge">{{ $u }}</span>@endif
+                                </div>
+                            @endforeach
+                        </aside>
+                        <div class="mock-chat">
+                            <div class="mock-chat__head"><span class="mock-av" style="background:#0a8f4f">J</span><b>Jane Wanjiku</b><span class="mock-chip">● Reply window open · 23h left</span></div>
+                            <div class="mock-chat__body">
+                                <div class="bubble bubble--out">🎉 Hi Jane, enjoy <b>20% off</b> fresh produce this weekend!<small>10:42 <i>✓✓</i></small></div>
+                                <div class="bubble">Yes please! Can you deliver to Westlands? 🙌<small>10:45</small></div>
+                                <div class="bubble bubble--out">Of course, your order is on its way 🚚<small>10:46 <i>✓✓</i></small></div>
+                            </div>
+                            <div class="mock-chat__input"><span>Type a reply…</span><b>Send</b></div>
+                        </div>
+                    </div>
+
+                    {{-- Campaigns --}}
+                    <div class="mock mock--campaign" data-panel="campaigns" hidden>
+                        <div class="mock-campaign__head">
+                            <div><small>Campaign</small><b>Weekend offer · 12,480 recipients</b></div>
+                            <span class="mock-chip">● Sending</span>
+                        </div>
+                        <div class="mock-kpis">
+                            @foreach ([['Sent', '12,480', 100], ['Delivered', '12,107', 97], ['Read', '10,233', 82], ['Replied', '1,874', 15]] as [$label, $value, $pct])
+                                <div class="mock-kpi"><small>{{ $label }}</small><b>{{ $value }}</b><span class="bar"><i style="width: {{ $pct }}%"></i></span><em>{{ $pct }}%</em></div>
+                            @endforeach
+                        </div>
+                        <div class="mock-template">
+                            <small>Template · marketing · approved ✅</small>
+                            <p>Hi <mark>@{{contact.first_name}}</mark>, enjoy <mark>20% off</mark> fresh produce this weekend!</p>
+                            <span>Lists: VIP customers, Westlands · Opt-outs skipped automatically</span>
+                        </div>
+                    </div>
+
+                    {{-- API --}}
+                    <div class="mock mock--api" data-panel="api" hidden>
+                        <table class="mock-log">
+                            <thead><tr><th>Time</th><th>Request</th><th>Status</th></tr></thead>
+                            <tbody>
+                                <tr><td>10:41:02</td><td><code>POST /api/v1/otp/generate</code></td><td><span class="ok">201</span></td></tr>
+                                <tr><td>10:41:09</td><td><code>POST /api/v1/otp/verify</code></td><td><span class="ok">200</span></td></tr>
+                                <tr><td>10:42:30</td><td><code>POST /api/v1/messages/send-template</code></td><td><span class="ok">202</span></td></tr>
+                                <tr><td>10:42:31</td><td><code>webhook → message.delivered</code></td><td><span class="ok">200</span></td></tr>
+                            </tbody>
+                        </table>
+<pre class="mock-json"><span class="tok-c">// POST to your webhook URL, signed with X-WatNexus-Signature</span>
+{ <span class="tok-s">"event"</span>: <span class="tok-s">"message.read"</span>,
+  <span class="tok-s">"data"</span>: { <span class="tok-s">"to"</span>: <span class="tok-s">"254712345678"</span>, <span class="tok-s">"status"</span>: <span class="tok-s">"read"</span>, <span class="tok-s">"reference"</span>: <span class="tok-s">"order-1001"</span> } }</pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
     {{-- ================= HOW IT WORKS ================= --}}
-    <section class="section section--soft" id="how-it-works">
+    <section class="section" id="how-it-works">
         <div class="wrap">
             <div class="section-head" data-reveal>
                 <span class="kicker">How it works</span>
@@ -231,6 +313,93 @@ curl -X POST {{ url('/api/v1/otp/verify') }} \
         </div>
     </section>
 
+    {{-- ================= COMPARISON ================= --}}
+    <section class="section" id="compare">
+        <div class="wrap">
+            <div class="section-head" data-reveal>
+                <span class="kicker">Why WatNexus</span>
+                <h2>Outgrown the WhatsApp Business app?</h2>
+                <p>The app is great for one phone. WatNexus adds what growing teams need, on the same number.</p>
+            </div>
+            <div class="compare" data-reveal>
+                <table>
+                    <thead><tr><th scope="col"></th><th scope="col">WhatsApp Business app</th><th scope="col" class="is-us">WatNexus</th></tr></thead>
+                    <tbody>
+                        @foreach ([
+                            ['Message thousands of customers at once', '256 per broadcast, only saved contacts', 'Unlimited lists, personalised per customer'],
+                            ['Team members replying', 'A few linked devices sharing one phone', 'Whole team in one shared inbox'],
+                            ['OTP codes & notifications from your system', false, 'REST API + signed webhooks'],
+                            ['Delivery & read reports', 'Per message only', 'Live campaign stats and history'],
+                            ['Opt-outs handled for you', false, true],
+                            ['Several WhatsApp numbers', 'One per app', 'All numbers in one account'],
+                        ] as [$feature, $app, $us])
+                            <tr>
+                                <th scope="row">{{ $feature }}</th>
+                                <td data-label="WhatsApp Business app">@if ($app === false)<span class="no" aria-label="No">✕</span>@else{{ $app }}@endif</td>
+                                <td class="is-us" data-label="WatNexus">@if ($us === true)<span class="yes" aria-label="Yes">✓</span>@else{{ $us }}@endif</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    {{-- ================= PRICING ================= --}}
+    <section class="section section--soft" id="pricing">
+        <div class="wrap">
+            <div class="section-head" data-reveal>
+                <span class="kicker">Pricing</span>
+                <h2>Simple, transparent pricing</h2>
+                <p>{{ $plans->isNotEmpty() ? 'Pay WatNexus for the platform.' : 'WatNexus is free while in early access.' }} WhatsApp's own message fees are billed by Meta to your WhatsApp account at cost, with no markup.</p>
+            </div>
+
+            @if ($plans->isNotEmpty())
+                <div class="plans plans--{{ min($plans->count(), 4) }}" data-reveal>
+                    @foreach ($plans as $plan)
+                        <article class="plan {{ $plan->is_default ? 'plan--featured' : '' }}">
+                            @if ($plan->is_default)<span class="plan__tag">Most popular</span>@endif
+                            <h3>{{ $plan->display_name }}</h3>
+                            @if ($plan->description)<p>{{ $plan->description }}</p>@endif
+                            <div class="plan__price">
+                                @if ((float) $plan->price === 0.0)
+                                    <b>Free</b>
+                                @else
+                                    <small>{{ $plan->currency }}</small><b>{{ number_format((float) $plan->price, (float) $plan->price == floor((float) $plan->price) ? 0 : 2) }}</b><span>/ {{ $plan->billing_interval === 'yearly' ? 'year' : 'month' }}</span>
+                                @endif
+                            </div>
+                            <ul>
+                                <li>{!! $check !!} {{ $limit($plan->whatsapp_numbers_limit, 'WhatsApp number') }}</li>
+                                <li>{!! $check !!} {{ $limit($plan->messages_limit, 'message', ' / month') }}</li>
+                                <li>{!! $check !!} {{ $limit($plan->contacts_limit, 'contact') }}</li>
+                                <li>{!! $check !!} {{ $limit($plan->users_limit, 'team member') }}</li>
+                                <li>{!! $check !!} {{ $limit($plan->otp_limit, 'OTP code', ' / month') }}</li>
+                            </ul>
+                            <a class="btn {{ $plan->is_default ? 'btn--primary' : 'btn--ghost' }}" href="{{ route('register') }}">Get started</a>
+                        </article>
+                    @endforeach
+                </div>
+            @else
+                <div class="plan plan--featured plan--solo" data-reveal>
+                    <span class="plan__tag">Early access</span>
+                    <h3>Start free today</h3>
+                    <p>Every feature is included while we onboard our first businesses: unlimited numbers, campaigns, team inbox, OTP API and webhooks.</p>
+                    <a class="btn btn--primary btn--lg" href="{{ route('register') }}">Create free account</a>
+                </div>
+            @endif
+
+            <div class="meta-fees" data-reveal>
+                <h3>How WhatsApp's own fees work</h3>
+                <div class="meta-fees__grid">
+                    <div><b>Free</b><span>Replies within 24 hours of a customer's message</span></div>
+                    <div><b>Per message</b><span>Marketing, utility and authentication templates, priced by Meta per country</span></div>
+                    <div><b>Your card</b><span>Meta bills your WhatsApp Business account directly. WatNexus never adds a markup</span></div>
+                </div>
+                <a href="https://developers.facebook.com/docs/whatsapp/pricing" target="_blank" rel="noopener">See Meta's rates by country →</a>
+            </div>
+        </div>
+    </section>
+
     {{-- ================= FAQ ================= --}}
     <section class="section" id="faq">
         <div class="wrap">
@@ -254,6 +423,10 @@ curl -X POST {{ url('/api/v1/otp/verify') }} \
                 <details>
                     <summary>How many messages can I send?</summary>
                     <p>Meta sets a daily limit per number (starting at 250 new customers per day for new numbers) and raises it automatically as you send good-quality messages. The limit and quality rating are shown on your phone numbers page.</p>
+                </details>
+                <details>
+                    <summary>What does it cost to send a message?</summary>
+                    <p>Replies within 24 hours of a customer's message are free. Messages you start (campaigns, OTPs, alerts) use templates that Meta charges per message, depending on the category and the customer's country. Meta bills your own WhatsApp Business account, so you only pay Meta's price.</p>
                 </details>
                 <details>
                     <summary>How do customers opt out?</summary>
