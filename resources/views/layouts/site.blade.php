@@ -28,6 +28,7 @@
                 <a href="{{ route('home') }}#features">Features</a>
                 <a href="{{ route('home') }}#how-it-works">How it works</a>
                 <a href="{{ route('home') }}#developers">Developers</a>
+                <a href="{{ route('home') }}#pricing">Pricing</a>
                 <a href="{{ route('docs.index') }}" @if (request()->routeIs('docs.*')) aria-current="page" @endif>Docs</a>
                 <a href="{{ route('home') }}#faq">FAQ</a>
             </nav>
@@ -73,6 +74,7 @@
                     <ul>
                         <li><a href="{{ route('home') }}#features">Features</a></li>
                         <li><a href="{{ route('home') }}#how-it-works">How it works</a></li>
+                        <li><a href="{{ route('home') }}#pricing">Pricing</a></li>
                         <li><a href="{{ route('register') }}">Create an account</a></li>
                         <li><a href="{{ route('contact') }}">Contact</a></li>
                     </ul>
