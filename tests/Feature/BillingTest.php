@@ -545,4 +545,16 @@ class BillingTest extends TestCase
         // Fresh token tried before giving up: 1 for the check + 1 retry per version.
         Http::assertSentCount(1 + 2 * 2 + 2);
     }
+
+    public function test_register_command_explains_already_registered_urls(): void
+    {
+        $this->fakeMpesa([
+            'https://sandbox.safaricom.co.ke/mpesa/c2b/v1/registerurl' => Http::response(['errorCode' => '500.003.1001', 'errorMessage' => 'URLs are already registered'], 500),
+        ]);
+
+        $this->artisan('billing:register-c2b-urls')
+            ->expectsOutputToContain('already registered for this Paybill')
+            ->expectsOutputToContain('pay KES 10 via Paybill')
+            ->assertSuccessful();
+    }
 }
