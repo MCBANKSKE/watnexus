@@ -149,6 +149,7 @@ class SuperAdminPanelProvider extends PanelProvider
             ->unsavedChangesAlerts()
             ->sidebarFullyCollapsibleOnDesktop()
             ->brandLogo(asset('assets/images/logo.png'))
+            ->darkModeBrandLogo(asset('assets/images/logo-dark.png'))
             ->brandLogoHeight('3.5rem')
             ->favicon(asset('favicon-32x32.png'))
             ->userMenu(position: UserMenuPosition::Sidebar)
