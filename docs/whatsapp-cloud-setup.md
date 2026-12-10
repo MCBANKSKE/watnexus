@@ -94,3 +94,35 @@ Companies pay for their plan with an M-Pesa prompt (STK Push) or by Paybill with
 5. Make sure the scheduler runs (`* * * * * php artisan schedule:run`). `billing:check-subscriptions` runs every 15 minutes: it ends expired trials and plans, emails reminders 3 days before and on expiry, and checks prompts whose result never arrived.
 
 Plans and prices are under **Super Admin → Plans**. Record cash or bank payments under **Super Admin → Payments → Record payment**.
+
+## Browser installer (no SSH)
+
+On hosting without SSH, `https://your-domain/install.php` runs any Artisan command from the browser, including WatNexus's own (`billing:*`, `whatsapp:*`, `watnexus:check`). It runs inside PHP itself, so it works even where `shell_exec` is disabled.
+
+It is **off by default** and returns a 404. To use it:
+
+1. Add `INSTALLER_PASSWORD=` with 16+ random characters to `.env`. A bcrypt hash also works.
+2. Open `/install.php` and sign in.
+3. **Recommended:** add the `INSTALLER_TOTP_SECRET` the installer suggests, plus the same secret in an authenticator app. Sign-in then also needs a 6-digit code.
+4. **Recommended:** set `INSTALLER_ALLOWED_IPS` to your IP address.
+
+What it offers:
+
+- **Ready-made tasks:**
+  - **First install:** key, migrations, seeders, storage link, caches, setup check.
+  - **Deploy update:** migrations, clear and rebuild caches, restart queue workers.
+- **A command box** that runs any Artisan command, with autocomplete and a searchable list of every command.
+- **Composer:** `composer install` (needs `proc_open`).
+- **Super admin:** a form to create or reset the super admin password.
+
+Built-in safety:
+
+- **Time limit:** it closes 60 minutes after the first sign-in (`INSTALLER_TTL_MINUTES`). Set a new password to open it again.
+- **Lockout:** after 5 wrong passwords from one IP, that IP is locked out for 15 minutes. After 20 in total, it is locked for an hour.
+- **HTTPS:** it only works over https in production.
+- **Session:** sign-in ends after 15 idle minutes, and only works from the same IP and browser.
+- **Dangerous commands:** `migrate:fresh`, `db:wipe`, `key:generate` when a key exists, and `db:seed` in production need you to type a confirmation first.
+- **Blocked commands:** commands that never finish (`queue:work`, `tinker`, `schedule:work`) are blocked. Use cron for those.
+- **Audit log:** every sign-in and command is written to `storage/logs/installer.log`.
+
+Remove `INSTALLER_PASSWORD` from `.env` when you're done.

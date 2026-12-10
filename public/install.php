@@ -1,951 +1,938 @@
 <?php
 
 /**
- * WakahQuotation Terminal Installation Script
- * Complete setup for new installations with terminal-style interface
+ * WatNexus installer & command console.
+ *
+ * Runs Artisan commands from the browser on hosting without SSH, in the
+ * same PHP process (no shell_exec needed), so every command the app has is
+ * available, including WatNexus's own (billing:*, whatsapp:*, watnexus:*).
+ *
+ * Security layers (all must pass):
+ *  1. Off unless INSTALLER_PASSWORD (16+ chars, or a bcrypt/argon hash) is in .env. Otherwise a plain 404.
+ *  2. Optional IP allow-list: INSTALLER_ALLOWED_IPS=1.2.3.4,5.6.7.8 (others get a 404).
+ *  3. HTTPS required when APP_ENV=production.
+ *  4. Password + optional authenticator-app code (INSTALLER_TOTP_SECRET).
+ *  5. Brute-force lockout: 5 failures per IP → 15 min; 20 in total → 1 hour.
+ *  6. Time window: closes INSTALLER_TTL_MINUTES (default 60) after the first login.
+ *     To open it again, change INSTALLER_PASSWORD.
+ *  7. Session bound to IP + browser, 15-minute idle timeout, CSRF token on every call.
+ *  8. Destructive commands need a typed confirmation; long-running/interactive ones are blocked.
+ *  9. Every login and command is written to storage/logs/installer.log.
+ *
+ * When you're done: remove INSTALLER_PASSWORD from .env.
  */
+
+declare(strict_types=1);
 
 error_reporting(E_ALL);
-ini_set('display_errors', 0);
+ini_set('display_errors', '0');
 
-/*
- * The installer is DISABLED unless INSTALLER_PASSWORD (16+ characters) is set
- * in .env. Set it only while you need the installer, then remove it again.
- */
-$password = (function (): string {
-    $env = @file_get_contents(dirname(__DIR__).'/.env') ?: '';
-    if (preg_match('/^INSTALLER_PASSWORD=(.*)$/m', $env, $m)) {
-        return trim(trim($m[1]), "\"'");
+define('WN_BASE', dirname(__DIR__));
+define('WN_STATE', WN_BASE.'/storage/framework/installer-state.json');
+define('WN_LOG', WN_BASE.'/storage/logs/installer.log');
+
+/* ---------------------------------------------------------------------
+ | Helpers that work before Laravel is installed
+ * ------------------------------------------------------------------- */
+
+/** Read KEY=value pairs from .env without Laravel. */
+function wn_env(): array
+{
+    static $env;
+    if ($env !== null) {
+        return $env;
     }
-    return '';
-})();
+    $env = [];
+    foreach (@file(WN_BASE.'/.env', FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+        if (preg_match('/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/', $line, $m)) {
+            $value = trim($m[2]);
+            if (strlen($value) >= 2 && ($value[0] === '"' || $value[0] === "'") && substr($value, -1) === $value[0]) {
+                $value = substr($value, 1, -1);
+            }
+            $env[$m[1]] = $value;
+        }
+    }
 
-if (strlen($password) < 16) {
+    return $env;
+}
+
+function wn_setting(string $key, string $default = ''): string
+{
+    return (string) (wn_env()[$key] ?? $default);
+}
+
+function wn_ip(): string
+{
+    return (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+}
+
+function wn_log(string $message): void
+{
+    @file_put_contents(WN_LOG, sprintf("[%s] %s %s\n", date('c'), wn_ip(), $message), FILE_APPEND | LOCK_EX);
+}
+
+function wn_state(?array $write = null): array
+{
+    if ($write !== null) {
+        @file_put_contents(WN_STATE, json_encode($write), LOCK_EX);
+        @chmod(WN_STATE, 0600);
+
+        return $write;
+    }
+
+    $state = json_decode((string) @file_get_contents(WN_STATE), true);
+
+    return is_array($state) ? $state : [];
+}
+
+function wn_not_found(): never
+{
     http_response_code(404);
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!doctype html><title>404 Not Found</title><h1>Not Found</h1>';
     exit;
 }
 
-if (isset($_POST['password']) && ! hash_equals($password, (string) $_POST['password'])) {
-    usleep(random_int(500000, 1500000)); // slow down guessing
-}
-
-// Optional: Restrict to specific IPs (comma-separated). Leave empty to allow all.
-$allowedIps = []; // e.g., ['192.168.1.1', '10.0.0.1']
-
-// IP restriction check
-if (!empty($allowedIps) && !in_array($_SERVER['REMOTE_ADDR'] ?? '', $allowedIps)) {
-    http_response_code(403);
-    die('<h1>403 Forbidden</h1><p>Access restricted. Your IP is not allowed.</p>');
-}
-
-/**
- * Safely run a shell command with error handling.
- */
-function runCommand(string $command): string
+function wn_json(array $data, int $status = 200): never
 {
-    try {
-        $output = shell_exec($command . ' 2>&1');
-        if ($output === null) {
-            return "❌ Command failed to execute (returned null).\n";
+    http_response_code($status);
+    header('Content-Type: application/json');
+    echo json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+/** RFC 6238 TOTP (30 s, 6 digits, SHA-1), ±1 step. */
+function wn_totp_valid(string $secret, string $code): bool
+{
+    $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $bits = '';
+    foreach (str_split(strtoupper(preg_replace('/[^A-Za-z2-7]/', '', $secret))) as $char) {
+        $bits .= str_pad(decbin(strpos($alphabet, $char)), 5, '0', STR_PAD_LEFT);
+    }
+    $key = '';
+    foreach (str_split($bits, 8) as $byte) {
+        if (strlen($byte) === 8) {
+            $key .= chr(bindec($byte));
         }
-        return $output;
-    } catch (\Throwable $e) {
-        return "❌ Error executing command: " . $e->getMessage() . "\n";
+    }
+    if ($key === '' || ! preg_match('/^\d{6}$/', $code)) {
+        return false;
+    }
+    $step = intdiv(time(), 30);
+    for ($i = -1; $i <= 1; $i++) {
+        $hash = hash_hmac('sha1', pack('J', $step + $i), $key, true);
+        $offset = ord($hash[19]) & 0x0F;
+        $value = (unpack('N', substr($hash, $offset, 4))[1] & 0x7FFFFFFF) % 1000000;
+        if (hash_equals(str_pad((string) $value, 6, '0', STR_PAD_LEFT), $code)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function wn_random_base32(int $length = 32): string
+{
+    $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $out = '';
+    for ($i = 0; $i < $length; $i++) {
+        $out .= $alphabet[random_int(0, 31)];
+    }
+
+    return $out;
+}
+
+/* ---------------------------------------------------------------------
+ | Layer 1-3: is the installer open to this request at all?
+ * ------------------------------------------------------------------- */
+
+$password = wn_setting('INSTALLER_PASSWORD');
+$isHash = (bool) preg_match('/^\$(2y|2a|argon2i|argon2id)\$/', $password);
+
+if ($password === '' || (! $isHash && strlen($password) < 16)) {
+    wn_not_found();
+}
+
+$allowedIps = array_filter(array_map('trim', explode(',', wn_setting('INSTALLER_ALLOWED_IPS'))));
+if ($allowedIps && ! in_array(wn_ip(), $allowedIps, true)) {
+    wn_not_found();
+}
+
+$https = ($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['SERVER_PORT'] ?? '') === '443'
+    || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+if (wn_setting('APP_ENV') === 'production' && ! $https && wn_setting('INSTALLER_ALLOW_HTTP') !== 'true') {
+    http_response_code(403);
+    exit('The installer only works over https.');
+}
+
+header('X-Robots-Tag: noindex, nofollow');
+header('X-Frame-Options: DENY');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
+header('Cache-Control: no-store');
+header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'");
+
+/* ---------------------------------------------------------------------
+ | Layer 5-6: lockout and time window (state survives restarts)
+ * ------------------------------------------------------------------- */
+
+$fingerprint = hash('sha256', $password.'|'.wn_setting('INSTALLER_TOTP_SECRET'));
+$state = wn_state();
+if (($state['fingerprint'] ?? null) !== $fingerprint) {
+    // New password = new window.
+    $state = wn_state(['fingerprint' => $fingerprint, 'first_login_at' => null, 'fails' => [], 'locked_until' => 0]);
+}
+
+$ttlMinutes = max(5, (int) (wn_setting('INSTALLER_TTL_MINUTES') ?: 60));
+$closesAt = $state['first_login_at'] ? $state['first_login_at'] + $ttlMinutes * 60 : null;
+
+if ($closesAt && time() > $closesAt) {
+    http_response_code(410);
+    exit('The installer window has closed. To open it again, set a new INSTALLER_PASSWORD in .env.');
+}
+
+$now = time();
+$state['fails'] = array_filter(
+    array_map(fn ($times) => array_values(array_filter($times, fn ($t) => $t > $now - 3600)), $state['fails'] ?? []),
+);
+$ipFails = count(array_filter($state['fails'][wn_ip()] ?? [], fn ($t) => $t > $now - 900));
+$totalFails = array_sum(array_map('count', $state['fails']));
+$lockedUntil = max((int) ($state['locked_until'] ?? 0), $ipFails >= 5 ? max($state['fails'][wn_ip()]) + 900 : 0);
+$locked = $lockedUntil > $now || $totalFails >= 20;
+
+/* ---------------------------------------------------------------------
+ | Layer 7: session
+ * ------------------------------------------------------------------- */
+
+session_name('wn_installer');
+session_set_cookie_params(['lifetime' => 0, 'path' => '/install.php', 'secure' => $https, 'httponly' => true, 'samesite' => 'Strict']);
+session_start();
+
+$binding = hash('sha256', wn_ip().'|'.($_SERVER['HTTP_USER_AGENT'] ?? ''));
+$authed = ! empty($_SESSION['wn_ok'])
+    && hash_equals((string) ($_SESSION['wn_bind'] ?? ''), $binding)
+    && ($_SESSION['wn_fp'] ?? '') === $fingerprint
+    && ($now - (int) ($_SESSION['wn_last'] ?? 0)) < 900;
+
+if (! $authed && ! empty($_SESSION['wn_ok'])) {
+    $_SESSION = [];
+    session_regenerate_id(true);
+}
+
+$_SESSION['wn_csrf'] ??= bin2hex(random_bytes(32));
+$totpSecret = wn_setting('INSTALLER_TOTP_SECRET');
+$loginError = null;
+
+// Log in
+if (($_POST['action'] ?? '') === 'login') {
+    if ($locked) {
+        $loginError = 'Too many failed attempts. Try again later.';
+    } elseif (! hash_equals($_SESSION['wn_csrf'], (string) ($_POST['csrf'] ?? ''))) {
+        $loginError = 'Your session expired. Please try again.';
+    } else {
+        $given = (string) ($_POST['password'] ?? '');
+        $ok = $isHash ? password_verify($given, $password) : hash_equals($password, $given);
+        if ($ok && $totpSecret !== '') {
+            $ok = wn_totp_valid($totpSecret, trim((string) ($_POST['code'] ?? '')));
+        }
+
+        if ($ok) {
+            session_regenerate_id(true);
+            $_SESSION['wn_ok'] = true;
+            $_SESSION['wn_bind'] = $binding;
+            $_SESSION['wn_fp'] = $fingerprint;
+            $_SESSION['wn_last'] = $now;
+            $_SESSION['wn_csrf'] = bin2hex(random_bytes(32));
+            $state['first_login_at'] ??= $now;
+            $state['fails'][wn_ip()] = [];
+            wn_state($state);
+            wn_log('login ok');
+            header('Location: install.php');
+            exit;
+        }
+
+        $state['fails'][wn_ip()][] = $now;
+        if (array_sum(array_map('count', $state['fails'])) >= 20) {
+            $state['locked_until'] = $now + 3600;
+        }
+        wn_state($state);
+        wn_log('login FAILED');
+        usleep(random_int(400000, 1200000));
+        $loginError = 'Wrong password'.($totpSecret !== '' ? ' or code' : '').'.';
     }
 }
 
-/**
- * Check if an Artisan command exists before running it.
- */
-function artisanCommandExists(string $commandName): bool
-{
-    $output = shell_exec("php artisan list --raw 2>&1");
-    return $output !== null && str_contains($output, $commandName);
+if (($_GET['logout'] ?? '') === '1' && $authed && hash_equals($_SESSION['wn_csrf'], (string) ($_GET['csrf'] ?? ''))) {
+    wn_log('logout');
+    $_SESSION = [];
+    session_destroy();
+    header('Location: install.php');
+    exit;
 }
 
-/**
- * Run an Artisan command safely.
- */
-function runArtisan(string $command, string $label = '', bool $force = true): string
-{
-    $forceFlag = $force ? ' --force' : '';
-    $fullCommand = "php artisan {$command}{$forceFlag} 2>&1";
-    $result = runCommand($fullCommand);
-    if ($label) {
-        return "{$label}:\n{$result}";
-    }
-    return $result;
-}
+/* ---------------------------------------------------------------------
+ | API (logged in only)
+ * ------------------------------------------------------------------- */
 
-// Define available commands
-$commands = [
-    'help' => [
-        'description' => 'Show available commands',
-        'action' => 'help',
-    ],
-    'full-install' => [
-        'description' => 'Complete installation (git + composer + env + migrate + seed + optimize)',
-        'action' => 'full_install',
-    ],
-    'git-init' => [
-        'description' => 'Initialize git repository and create initial commit',
-        'action' => 'git_setup',
-    ],
-    'composer-install' => [
-        'description' => 'Install composer dependencies (no-dev, optimized)',
-        'action' => 'composer_install',
-    ],
-    'composer-update' => [
-        'description' => 'Update composer dependencies (no-dev, optimized)',
-        'action' => 'composer_update',
-    ],
-    'composer-dump' => [
-        'description' => 'Regenerate composer autoloader (optimized)',
-        'action' => 'composer_dump',
-    ],
-    'env-setup' => [
-        'description' => 'Copy .env.example to .env and generate app key',
-        'action' => 'env_setup',
-    ],
-    'migrate' => [
-        'description' => 'Run database migrations',
-        'action' => 'migrate',
-    ],
-    'migrate-fresh' => [
-        'description' => 'Fresh migration (WARNING: deletes all data)',
-        'action' => 'migrate_fresh',
-    ],
-    'migrate-fresh-seed' => [
-        'description' => 'Fresh migration with seeder (WARNING: deletes all data)',
-        'action' => 'migrate_fresh_seed',
-    ],
-    'migrate-seed' => [
-        'description' => 'Run migrations and seed database',
-        'action' => 'migrate_seed',
-    ],
-    'storage-setup' => [
-        'description' => 'Create storage symlink and clear caches',
-        'action' => 'storage_setup',
-    ],
-    'roles-setup' => [
-        'description' => 'Create basic roles and generate model permissions',
-        'action' => 'roles_permissions',
-    ],
-    'permissions-only' => [
-        'description' => 'Generate model permissions only',
-        'action' => 'permissions_only',
-    ],
-    'optimize' => [
-        'description' => 'Cache config, routes, views, and Filament components',
-        'action' => 'optimize',
-    ],
-    'optimize-clear' => [
-        'description' => 'Clear all caches (config, routes, views, filament)',
-        'action' => 'optimize_clear',
-    ],
-    'pesapal-register-ipn' => [
-        'description' => 'Register PesaPal IPN URL (POST method)',
-        'action' => 'pesapal_register_ipn',
-    ],
-    'pesapal-list-ipns' => [
-        'description' => 'List registered PesaPal IPN URLs',
-        'action' => 'pesapal_list_ipns',
-    ],
-    'pesapal-setup' => [
-        'description' => 'Complete PesaPal setup (register + list + clear config)',
-        'action' => 'pesapal_setup',
-    ],
-    'bridge-token' => [
-        'description' => 'Generate a Sanctum API token for the WakahShipping bridge',
-        'action' => 'bridge_token',
-    ],
+const WN_BLOCKED = [
+    // Interactive or never-ending: they would hang the web request.
+    'tinker', 'serve', 'queue:work', 'queue:listen', 'schedule:work', 'pail', 'horizon', 'reverb:start',
+    'octane:start', 'octane:frankenphp', 'octane:roadrunner', 'octane:swoole', 'install:api', 'install:broadcasting',
+    'make:filament-user', 'db', 'docs', 'completion', '_complete',
 ];
 
-// Handle AJAX command execution
-if ($_POST && isset($_POST['command'])) {
-    header('Content-Type: application/json');
-    
-    if (!isset($_POST['password']) || ! hash_equals($password, (string) $_POST['password'])) {
-        echo json_encode(['success' => false, 'output' => "❌ Incorrect password!\n"]);
-        exit;
-    }
-    
-    $command = strtolower(trim($_POST['command']));
-    
-    if ($command === 'clear') {
-        echo json_encode(['success' => true, 'output' => 'CLEAR_SCREEN']);
-        exit;
-    }
-    
-    if (!isset($commands[$command])) {
-        chdir(dirname(__DIR__));
-        $rawOutput = runCommand($command . ' 2>&1');
-        echo json_encode(['success' => true, 'output' => $rawOutput]);
-        exit;
-    }
-    
-    $action = $commands[$command]['action'];
-    chdir(dirname(__DIR__));
-    
-    switch ($action) {
-        case 'help':
-            $output = "📚 Available Commands:\n";
-            $output .= str_repeat("═", 60) . "\n";
-            foreach ($commands as $cmd => $info) {
-                $output .= sprintf("  %-25s %s\n", $cmd, $info['description']);
-            }
-            $output .= str_repeat("═", 60) . "\n";
-            $output .= "💡 Tip: Type a command and press Enter to execute\n";
-            break;
-            
-        case 'full_install':
-            $output = "🚀 Starting Full Installation\n";
-            $output .= str_repeat("═", 80) . "\n";
-            
-            // 1. Git Operations
-            $output .= "📦 [1/7] Git Operations\n";
-            $output .= "Initializing git repository...\n";
-            $output .= runCommand('git init 2>&1');
-            $output .= "Adding all files...\n";
-            $output .= runCommand('git add . 2>&1');
-            $output .= "Creating initial commit...\n";
-            $output .= runCommand('git commit -m "Initial commit - WakahQuotation installation" 2>&1');
-            $output .= str_repeat("─", 40) . "\n";
-            
-            // 2. Composer Operations
-            $output .= "🎵 [2/7] Composer Operations\n";
-            $output .= "Installing composer dependencies...\n";
-            putenv('HOME=' . dirname(__DIR__));
-            putenv('COMPOSER_HOME=' . dirname(__DIR__) . '/.composer');
-            $output .= runCommand('/opt/cpanel/composer/bin/composer install --no-dev --optimize-autoloader 2>&1');
-            $output .= str_repeat("─", 40) . "\n";
-            
-            // 3. Environment Setup
-            $output .= "⚙️ [3/7] Environment Setup\n";
-            $output .= "Copying .env.example to .env...\n";
-            if (file_exists('.env.example') && !file_exists('.env')) {
-                if (copy('.env.example', '.env')) {
-                    $output .= "✅ .env file created successfully\n";
-                } else {
-                    $output .= "❌ Failed to copy .env.example\n";
-                }
-            } elseif (file_exists('.env')) {
-                $output .= "ℹ️ .env file already exists\n";
-            } else {
-                $output .= "❌ .env.example not found\n";
-            }
-            $output .= "Generating application key...\n";
-            $output .= runArtisan('key:generate');
-            $output .= str_repeat("─", 40) . "\n";
-            
-            // 4. Database Setup
-            $output .= "🗄️ [4/7] Database Setup\n";
-            $output .= "Running migrations...\n";
-            $output .= runArtisan('migrate');
-            $output .= "Seeding database...\n";
-            $output .= runArtisan('db:seed');
-            $output .= str_repeat("─", 40) . "\n";
-            
-            // 5. Storage Setup
-            $output .= "📁 [5/7] Storage Setup\n";
-            $output .= "Creating storage symbolic link...\n";
-            $output .= runArtisan('storage:link');
-            $output .= "Clearing and caching...\n";
-            $output .= runArtisan('optimize:clear', '', false);
-            $output .= str_repeat("─", 40) . "\n";
-            
-            // 6. Roles and Permissions Setup
-            $output .= "👥 [6/7] Roles and Permissions Setup\n";
-            $roles = ['admin', 'writer', 'member'];
-            foreach ($roles as $role) {
-                $output .= "Creating role: {$role}\n";
-                $output .= runArtisan("role:create {$role}", "Role: {$role}");
-            }
-            $output .= "Generating model permissions...\n";
-            if (artisanCommandExists('permissions:generate-models')) {
-                $output .= runArtisan('permissions:generate-models', 'Permissions', false);
-            } else {
-                $output .= "⚠️ Command 'permissions:generate-models' not found. Skipping.\n";
-            }
-            $output .= str_repeat("─", 40) . "\n";
-            
-            // 7. Final Optimizations
-            $output .= "⚡ [7/7] Final Optimizations\n";
-            $output .= "Caching configuration...\n";
-            $output .= runArtisan('config:cache', '', false);
-            $output .= "Caching routes...\n";
-            $output .= runArtisan('route:cache', '', false);
-            $output .= "Caching views...\n";
-            $output .= runArtisan('view:cache', '', false);
-            $output .= "Caching Filament components...\n";
-            $output .= runArtisan('filament:cache-components', '', false);
-            $output .= str_repeat("═", 80) . "\n";
-            $output .= "🎉 Installation Complete!\n";
-            $output .= "📝 Next steps:\n";
-            $output .= "   1. Update your .env file with database credentials\n";
-            $output .= "   2. Run 'php artisan serve' to start the application\n";
-            $output .= "   3. Visit /admin to access the admin panel\n";
-            $output .= "   4. Create an admin user or login with default credentials\n";
-            break;
-            
-        case 'git_setup':
-            $output = "📦 Git Setup\n";
-            $output .= "Initializing git repository...\n";
-            $output .= runCommand('git init 2>&1');
-            $output .= "Adding all files...\n";
-            $output .= runCommand('git add . 2>&1');
-            $output .= "Creating initial commit...\n";
-            $output .= runCommand('git commit -m "Initial commit - WakahQuotation installation" 2>&1');
-            break;
-            
-        case 'composer_install':
-            $output = "🎵 Composer Installation\n";
-            $output .= "Installing dependencies...\n";
-            putenv('HOME=' . dirname(__DIR__));
-            putenv('COMPOSER_HOME=' . dirname(__DIR__) . '/.composer');
-            $output .= runCommand('/opt/cpanel/composer/bin/composer install --no-dev --optimize-autoloader 2>&1');
-            break;
-            
-        case 'composer_update':
-            $output = "🎵 Composer Update\n";
-            $output .= "Updating dependencies...\n";
-            putenv('HOME=' . dirname(__DIR__));
-            putenv('COMPOSER_HOME=' . dirname(__DIR__) . '/.composer');
-            $output .= runCommand('/opt/cpanel/composer/bin/composer update --no-dev --optimize-autoloader 2>&1');
-            break;
-            
-        case 'composer_dump':
-            $output = "🎵 Composer Dump Autoload\n";
-            $output .= "Regenerating autoloader...\n";
-            putenv('HOME=' . dirname(__DIR__));
-            putenv('COMPOSER_HOME=' . dirname(__DIR__) . '/.composer');
-            $output .= runCommand('/opt/cpanel/composer/bin/composer dump-autoload --optimize 2>&1');
-            break;
-            
-        case 'migrate':
-            $output = "🗄️ Database Migration\n";
-            $output .= "Running migrations...\n";
-            $output .= runArtisan('migrate');
-            break;
-            
-        case 'migrate_fresh':
-            $output = "🗄️ Fresh Migration\n";
-            $output .= "⚠️ This will delete all data!\n";
-            $output .= runArtisan('migrate:fresh');
-            break;
-            
-        case 'migrate_fresh_seed':
-            $output = "🗄️ Fresh Migration with Seeding\n";
-            $output .= "⚠️ This will delete all data and reseed!\n";
-            $output .= runArtisan('migrate:fresh --seed');
-            break;
-            
-        case 'migrate_seed':
-            $output = "🗄️ Migration with Seeding\n";
-            $output .= "Running migrations and seeding...\n";
-            $output .= runArtisan('migrate --seed');
-            break;
-            
-        case 'env_setup':
-            $output = "⚙️ Environment Setup\n";
-            $output .= "Copying .env.example to .env...\n";
-            if (file_exists('.env.example') && !file_exists('.env')) {
-                if (copy('.env.example', '.env')) {
-                    $output .= "✅ .env file created successfully\n";
-                } else {
-                    $output .= "❌ Failed to copy .env.example\n";
-                }
-            } elseif (file_exists('.env')) {
-                $output .= "ℹ️ .env file already exists\n";
-            } else {
-                $output .= "❌ .env.example not found\n";
-            }
-            $output .= "Generating application key...\n";
-            $output .= runArtisan('key:generate');
-            break;
-            
-        case 'database_setup':
-            $output = "🗄️ Database Setup\n";
-            $output .= "Running migrations...\n";
-            $output .= runArtisan('migrate');
-            $output .= "Seeding database...\n";
-            $output .= runArtisan('db:seed');
-            break;
-            
-        case 'storage_setup':
-            $output = "📁 Storage Setup\n";
-            $output .= "Creating storage symbolic link...\n";
-            $output .= runArtisan('storage:link');
-            $output .= "Clearing caches...\n";
-            $output .= runArtisan('optimize:clear', '', false);
-            break;
-            
-        case 'roles_permissions':
-            $output = "👥 Roles and Permissions Setup\n";
-            $roles = ['admin', 'writer', 'member'];
-            foreach ($roles as $role) {
-                $output .= "Creating role: {$role}\n";
-                $output .= runArtisan("role:create {$role}", "Role: {$role}");
-            }
-            break;
-            
-        case 'permissions_only':
-            $output = "🔑 Generating Model Permissions\n";
-            $output .= str_repeat("─", 40) . "\n";
-            $output .= "Generating model permissions (independent of roles)...\n";
-            if (artisanCommandExists('permissions:generate-models')) {
-                $output .= runArtisan('permissions:generate-models', 'Permissions', false);
-            } else {
-                $output .= "⚠️ Command 'permissions:generate-models' not found. Skipping.\n";
-            }
-            break;
-            
-        case 'optimize':
-            $output = "⚡ Optimization\n";
-            $output .= "Caching configuration...\n";
-            $output .= runArtisan('config:cache', '', false);
-            $output .= "Caching routes...\n";
-            $output .= runArtisan('route:cache', '', false);
-            $output .= "Caching views...\n";
-            $output .= runArtisan('view:cache', '', false);
-            $output .= "Caching Filament components...\n";
-            $output .= runArtisan('filament:cache-components', '', false);
-            break;
-            
-        case 'optimize_clear':
-            $output = "🧹 Clearing All Caches\n";
-            $output .= runArtisan('config:clear', '', false);
-            $output .= runArtisan('route:clear', '', false);
-            $output .= runArtisan('view:clear', '', false);
-            $output .= runArtisan('optimize:clear', '', false);
-            $output .= runArtisan('filament:cache-components', '', false);
-            $output .= "✅ All caches cleared\n";
-            break;
-            
-        case 'pesapal_register_ipn':
-            $output = "💳 PesaPal IPN Registration\n";
-            $output .= "Registering IPN URL with PesaPal (POST method)...\n";
-            $output .= runArtisan('pesapal:register-ipn --type=POST');
-            break;
-            
-        case 'pesapal_list_ipns':
-            $output = "💳 PesaPal IPN List\n";
-            $output .= "Fetching registered IPN URLs...\n";
-            $output .= runArtisan('pesapal:list-ipns');
-            break;
-            
-        case 'bridge_token':
-            $output = "🔑 Bridge API Token Generation\n";
-            $output .= str_repeat("─", 40) . "\n";
-            $output .= "Generating WakahShipping bridge token...\n";
-            $output .= runArtisan('bridge:generate-token', 'Bridge Token', false);
-            $output .= str_repeat("─", 40) . "\n";
-            $output .= "📝 Copy the token above to WakahQuotation's .env as WAKAH_SHIPPING_API_TOKEN\n";
-            break;
+const WN_DESTRUCTIVE = [
+    'migrate:fresh', 'migrate:refresh', 'migrate:reset', 'migrate:rollback', 'db:wipe', 'key:generate',
+    'model:prune', 'queue:flush', 'queue:clear', 'permission:create-role', 'down',
+];
 
-        case 'pesapal_setup':
-            $output = "💳 PesaPal Complete Setup\n";
-            $output .= str_repeat("─", 40) . "\n";
-            $output .= "Step 1: Registering IPN URL (POST method)...\n";
-            $output .= runArtisan('pesapal:register-ipn --type=POST');
-            $output .= str_repeat("─", 40) . "\n";
-            $output .= "Step 2: Listing registered IPNs...\n";
-            $output .= runArtisan('pesapal:list-ipns');
-            $output .= str_repeat("─", 40) . "\n";
-            $output .= "Step 3: Clearing configuration cache...\n";
-            $output .= runArtisan('config:clear', '', false);
-            $output .= str_repeat("═", 80) . "\n";
-            $output .= "🎉 PesaPal Setup Complete!\n";
-            $output .= "📝 Next steps:\n";
-            $output .= "   1. Add the IPN ID to your .env file: PESAPAL_IPN_ID=your-ipn-id\n";
-            $output .= "   2. Ensure PESAPAL_CONSUMER_KEY and PESAPAL_CONSUMER_SECRET are set\n";
-            $output .= "   3. Test payment functionality in your application\n";
-            break;
-            
-        default:
-            $output = "❌ Unknown action\n";
+const WN_CONFIRM_PHRASE = 'yes, I understand';
+
+function wn_laravel()
+{
+    static $kernel;
+    if ($kernel) {
+        return $kernel;
     }
-    
-    echo json_encode(['success' => true, 'output' => $output]);
-    exit;
+    if (! is_file(WN_BASE.'/vendor/autoload.php')) {
+        throw new RuntimeException('Dependencies are not installed. Run "composer install" first.');
+    }
+    if (! is_file(WN_BASE.'/.env')) {
+        throw new RuntimeException('.env is missing.');
+    }
+    if (! defined('LARAVEL_START')) {
+        define('LARAVEL_START', microtime(true));
+    }
+    $_SERVER['argv'] ??= ['artisan'];
+    require_once WN_BASE.'/vendor/autoload.php';
+    $app = require WN_BASE.'/bootstrap/app.php';
+    $kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
+    $kernel->bootstrap();
+
+    return $kernel;
 }
 
-// Handle initial password check
-$authenticated = false;
-if ($_POST && isset($_POST['password']) && hash_equals($password, (string) $_POST['password'])) {
-    $authenticated = true;
+/** @return array<int, string> */
+function wn_tokens(string $line): array
+{
+    preg_match_all('/"((?:\\\\.|[^"\\\\])*)"|\'([^\']*)\'|(\S+)/', $line, $m, PREG_SET_ORDER);
+
+    return array_map(fn ($t) => isset($t[3]) && $t[3] !== '' ? $t[3] : (($t[2] ?? '') !== '' ? $t[2] : stripcslashes($t[1])), $m);
 }
 
+function wn_run_artisan(string $line, string $confirm): array
+{
+    $tokens = wn_tokens(trim(preg_replace('/^(php\s+)?artisan\s+/', '', trim($line))));
+    $name = $tokens[0] ?? '';
+
+    if ($name === '' || ! preg_match('/^[a-z0-9:_\-]+$/i', $name)) {
+        return ['ok' => false, 'output' => 'Type an Artisan command, e.g. migrate --force'];
+    }
+    if (in_array($name, WN_BLOCKED, true)) {
+        return ['ok' => false, 'output' => "\"{$name}\" is interactive or runs forever, so it can't run from the browser. Use the scheduler/cron or SSH for it."];
+    }
+
+    $kernel = wn_laravel();
+    $commands = $kernel->all();
+    if (! isset($commands[$name])) {
+        $close = array_filter(array_keys($commands), fn ($c) => levenshtein($c, $name) <= 3 || str_contains($c, $name));
+
+        return ['ok' => false, 'output' => "Command \"{$name}\" not found.".($close ? ' Did you mean: '.implode(', ', array_slice($close, 0, 6)).'?' : '')];
+    }
+
+    $destructive = in_array($name, WN_DESTRUCTIVE, true)
+        || ($name === 'db:seed' && wn_setting('APP_ENV') === 'production')
+        || ($name === 'migrate' && in_array('--seed', $tokens, true) && wn_setting('APP_ENV') === 'production');
+    // Regenerating an existing APP_KEY makes saved WhatsApp tokens unreadable.
+    if ($name === 'key:generate' && wn_setting('APP_KEY') === '') {
+        $destructive = false;
+    }
+
+    if ($destructive && $confirm !== WN_CONFIRM_PHRASE) {
+        return ['ok' => false, 'needs_confirm' => true, 'output' => match ($name) {
+            'key:generate' => 'APP_KEY is already set. A new key makes saved WhatsApp tokens, sessions and encrypted data unreadable.',
+            'migrate:fresh', 'db:wipe', 'migrate:reset' => 'This DELETES ALL DATA in the database.',
+            'migrate:rollback', 'migrate:refresh' => 'This undoes migrations and can delete data.',
+            'down' => 'This takes the site offline for everyone.',
+            default => 'This command can change or delete data.',
+        }];
+    }
+
+    // Dangerous commands were confirmed above, so answer Laravel's
+    // "are you sure? (production)" prompt that a browser can't show.
+    $definition = $commands[$name]->getDefinition();
+    if ($definition->hasOption('force') && ! in_array('--force', $tokens, true)) {
+        $tokens[] = '--force';
+    }
+    $tokens[] = '--no-interaction';
+
+    @set_time_limit(600);
+    @ignore_user_abort(true);
+    $output = new Symfony\Component\Console\Output\BufferedOutput;
+
+    $started = microtime(true);
+    try {
+        $status = $kernel->call($name, wn_parse_args($definition, array_slice($tokens, 1)), $output);
+    } catch (Throwable $e) {
+        $status = 1;
+        $output->writeln(get_class($e).': '.$e->getMessage());
+    }
+
+    $shown = 'php artisan '.implode(' ', array_map(fn ($t) => preg_match('/\s/', $t) ? escapeshellarg($t) : $t, $tokens));
+    wn_log(sprintf('%s → exit %d (%.1fs)', $shown, $status, microtime(true) - $started));
+
+    return ['ok' => $status === 0, 'command' => $shown, 'exit' => $status, 'output' => rtrim($output->fetch()) ?: '(no output)'];
+}
+
+/** Turn ["--seed", "--class=X", "arg"] into Artisan::call parameters. */
+function wn_parse_args($definition, array $tokens): array
+{
+    $params = [];
+    $arguments = array_values(array_filter($definition->getArguments(), fn ($a) => $a->getName() !== 'command'));
+    $position = 0;
+
+    foreach ($tokens as $token) {
+        if (str_starts_with($token, '--')) {
+            [$key, $value] = array_pad(explode('=', substr($token, 2), 2), 2, null);
+            if (! $definition->hasOption($key) && ! in_array($key, ['no-interaction', 'no-ansi', 'ansi', 'quiet', 'verbose', 'env'], true)) {
+                throw new InvalidArgumentException("Unknown option --{$key}");
+            }
+            if ($value === null) {
+                $params['--'.$key] = true;
+            } elseif ($definition->hasOption($key) && $definition->getOption($key)->isArray()) {
+                $params['--'.$key][] = $value;
+            } else {
+                $params['--'.$key] = $value;
+            }
+        } elseif (preg_match('/^-[a-zA-Z]$/', $token)) {
+            $option = $definition->hasShortcut(substr($token, 1)) ? $definition->getOptionForShortcut(substr($token, 1)) : null;
+            if ($option) {
+                $params['--'.$option->getName()] = true;
+            }
+        } else {
+            $argument = $arguments[$position] ?? null;
+            if (! $argument) {
+                throw new InvalidArgumentException("Unexpected argument \"{$token}\"");
+            }
+            if ($argument->isArray()) {
+                $params[$argument->getName()][] = $token;
+            } else {
+                $params[$argument->getName()] = $token;
+                $position++;
+            }
+        }
+    }
+
+    return $params;
+}
+
+function wn_run_composer(string $sub): array
+{
+    $allowed = [
+        'install' => ['install', '--no-dev', '--optimize-autoloader', '--no-interaction', '--no-progress'],
+        'dump-autoload' => ['dump-autoload', '--optimize', '--no-interaction'],
+    ];
+    if (! isset($allowed[$sub])) {
+        return ['ok' => false, 'output' => 'Unknown composer action.'];
+    }
+    if (! function_exists('proc_open')) {
+        return ['ok' => false, 'output' => 'proc_open is disabled on this server, so Composer can\'t run from the browser. Upload the vendor folder, or ask your host to run "composer install --no-dev".'];
+    }
+
+    $php = wn_setting('INSTALLER_PHP_BINARY') ?: (is_executable(PHP_BINDIR.'/php') ? PHP_BINDIR.'/php' : 'php');
+    $composer = wn_setting('INSTALLER_COMPOSER_PATH');
+    $cmd = match (true) {
+        $composer !== '' && str_ends_with($composer, '.phar') => [$php, $composer],
+        $composer !== '' => [$composer],
+        is_file(WN_BASE.'/composer.phar') => [$php, WN_BASE.'/composer.phar'],
+        default => ['composer'],
+    };
+    $cmd = array_merge($cmd, $allowed[$sub]);
+
+    @set_time_limit(900);
+    $env = ['COMPOSER_HOME' => WN_BASE.'/storage/framework/composer', 'HOME' => WN_BASE.'/storage/framework', 'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin'];
+    $process = @proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, WN_BASE, $env);
+    if (! is_resource($process)) {
+        return ['ok' => false, 'output' => 'Could not start Composer. Set INSTALLER_COMPOSER_PATH in .env to the composer binary or composer.phar.'];
+    }
+    $out = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $status = proc_close($process);
+    wn_log('composer '.$sub.' → exit '.$status);
+
+    return ['ok' => $status === 0, 'command' => implode(' ', array_slice($cmd, -count($allowed[$sub]) - 1)), 'exit' => $status, 'output' => trim((string) $out)];
+}
+
+function wn_checks(): array
+{
+    $writable = fn ($p) => is_dir(WN_BASE.'/'.$p) && is_writable(WN_BASE.'/'.$p);
+    $checks = [
+        ['PHP '.PHP_VERSION, version_compare(PHP_VERSION, '8.2.0', '>='), 'WatNexus needs PHP 8.2 or newer.'],
+    ];
+    foreach (['pdo', 'mbstring', 'openssl', 'tokenizer', 'xml', 'ctype', 'json', 'bcmath', 'fileinfo', 'curl', 'intl', 'zip', 'gd'] as $ext) {
+        $checks[] = ["ext-{$ext}", extension_loaded($ext), "Enable the {$ext} PHP extension."];
+    }
+    $checks[] = ['storage/ writable', $writable('storage'), 'Make storage/ writable (775).'];
+    $checks[] = ['bootstrap/cache/ writable', $writable('bootstrap/cache'), 'Make bootstrap/cache/ writable (775).'];
+    $checks[] = ['vendor/ installed', is_file(WN_BASE.'/vendor/autoload.php'), 'Run Composer install.'];
+    $checks[] = ['APP_KEY set', wn_setting('APP_KEY') !== '', 'Run key:generate.'];
+    $checks[] = ['APP_DEBUG off', wn_setting('APP_ENV') !== 'production' || in_array(strtolower(wn_setting('APP_DEBUG')), ['false', '0', ''], true), 'Set APP_DEBUG=false in production.'];
+    $checks[] = ['public/storage link', is_link(__DIR__.'/storage') || is_dir(__DIR__.'/storage'), 'Run storage:link.'];
+    $checks[] = ['Built assets (public/build)', is_file(__DIR__.'/build/manifest.json'), 'Upload public/build or run npm run build.'];
+    $checks[] = ['proc_open (for Composer)', function_exists('proc_open'), 'Optional. Without it, run Composer locally and upload vendor/.'];
+
+    return array_map(fn ($c) => ['label' => $c[0], 'ok' => (bool) $c[1], 'fix' => $c[2]], $checks);
+}
+
+function wn_command_list(): array
+{
+    try {
+        $list = [];
+        foreach (wn_laravel()->all() as $name => $command) {
+            if ($command->isHidden() || $name === '_complete') {
+                continue;
+            }
+            $list[] = [
+                'name' => $name,
+                'description' => $command->getDescription(),
+                'blocked' => in_array($name, WN_BLOCKED, true),
+                'destructive' => in_array($name, WN_DESTRUCTIVE, true),
+                'usage' => $command->getSynopsis(true),
+            ];
+        }
+        usort($list, fn ($a, $b) => strcmp($a['name'], $b['name']));
+
+        return $list;
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+function wn_set_super_admin(string $email, string $name, string $pass): array
+{
+    if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        return ['ok' => false, 'output' => 'Enter a valid email address.'];
+    }
+    if (strlen($pass) < 12) {
+        return ['ok' => false, 'output' => 'Use a password of at least 12 characters.'];
+    }
+    wn_laravel();
+    $role = Spatie\Permission\Models\Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+    $user = App\Models\User::firstOrNew(['email' => strtolower($email)]);
+    $created = ! $user->exists;
+    $user->name = $name !== '' ? $name : ($user->name ?: 'Super Admin');
+    $user->password = Illuminate\Support\Facades\Hash::make($pass);
+    $user->email_verified_at ??= now();
+    $user->save();
+    $user->assignRole($role);
+    app(Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+    wn_log(($created ? 'created' : 'updated').' super admin '.$user->email);
+
+    return ['ok' => true, 'output' => ($created ? 'Created' : 'Updated')." super admin {$user->email}. Sign in at /super-admin."];
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_SERVER['CONTENT_TYPE'] ?? '') === 'application/json') {
+    if (! $authed) {
+        wn_json(['ok' => false, 'output' => 'Your installer session ended. Reload the page and sign in again.', 'logout' => true], 401);
+    }
+    if (! hash_equals($_SESSION['wn_csrf'], (string) ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) {
+        wn_json(['ok' => false, 'output' => 'Security token mismatch. Reload the page.'], 419);
+    }
+    $_SESSION['wn_last'] = $now;
+    $body = json_decode((string) file_get_contents('php://input'), true) ?: [];
+    session_write_close(); // don't block other requests during long commands
+
+    try {
+        wn_json(match ($body['type'] ?? '') {
+            'artisan' => wn_run_artisan((string) ($body['command'] ?? ''), (string) ($body['confirm'] ?? '')),
+            'composer' => wn_run_composer((string) ($body['command'] ?? '')),
+            'checks' => ['ok' => true, 'checks' => wn_checks()],
+            'commands' => ['ok' => true, 'commands' => wn_command_list()],
+            'super_admin' => wn_set_super_admin(trim((string) ($body['email'] ?? '')), trim((string) ($body['name'] ?? '')), (string) ($body['password'] ?? '')),
+            default => ['ok' => false, 'output' => 'Unknown request.'],
+        });
+    } catch (Throwable $e) {
+        wn_log('error: '.$e->getMessage());
+        wn_json(['ok' => false, 'output' => $e->getMessage()]);
+    }
+}
+
+if ($authed) {
+    $_SESSION['wn_last'] = $now;
+}
+
+$csrf = $_SESSION['wn_csrf'];
+$minutesLeft = $closesAt ? max(0, (int) ceil(($closesAt - $now) / 60)) : $ttlMinutes;
+$suggestedTotp = $authed && $totpSecret === '' ? wn_random_base32() : null;
+$h = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 ?>
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WakahQuotation Terminal</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
-            background: #0a0a0a;
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-            color: #d4d4d4;
-        }
-        
-        .terminal-container {
-            width: 100%;
-            max-width: 1000px;
-            background: #1e1e1e;
-            border-radius: 12px;
-            box-shadow: 0 20px 60px rgba(0,0,0,0.5);
-            overflow: hidden;
-            border: 1px solid #333;
-        }
-        
-        .terminal-header {
-            background: #2d2d2d;
-            padding: 12px 20px;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            border-bottom: 1px solid #333;
-        }
-        
-        .terminal-dot {
-            width: 12px;
-            height: 12px;
-            border-radius: 50%;
-        }
-        
-        .dot-red { background: #ff5f56; }
-        .dot-yellow { background: #ffbd2e; }
-        .dot-green { background: #27c93f; }
-        
-        .terminal-title {
-            margin-left: 12px;
-            color: #999;
-            font-size: 13px;
-        }
-        
-        .terminal-body {
-            padding: 20px;
-            min-height: 500px;
-            max-height: 600px;
-            overflow-y: auto;
-            background: #1e1e1e;
-        }
-        
-        .terminal-output {
-            white-space: pre-wrap;
-            word-wrap: break-word;
-            line-height: 1.6;
-            font-size: 14px;
-        }
-        
-        .terminal-line {
-            margin-bottom: 4px;
-        }
-        
-        .prompt {
-            color: #27c93f;
-            font-weight: bold;
-        }
-        
-        .command {
-            color: #fff;
-        }
-        
-        .output {
-            color: #d4d4d4;
-        }
-        
-        .error {
-            color: #ff5f56;
-        }
-        
-        .success {
-            color: #27c93f;
-        }
-        
-        .info {
-            color: #61afef;
-        }
-        
-        .warning {
-            color: #ffbd2e;
-        }
-        
-        .terminal-input-area {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 15px 20px;
-            background: #252526;
-            border-top: 1px solid #333;
-        }
-        
-        .prompt-symbol {
-            color: #27c93f;
-            font-weight: bold;
-            font-size: 14px;
-        }
-        
-        #commandInput {
-            flex: 1;
-            background: transparent;
-            border: none;
-            color: #fff;
-            font-family: inherit;
-            font-size: 14px;
-            outline: none;
-            caret-color: #fff;
-        }
-        
-        #commandInput::placeholder {
-            color: #666;
-        }
-        
-        .auth-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(0,0,0,0.8);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 1000;
-        }
-        
-        .auth-box {
-            background: #1e1e1e;
-            padding: 40px;
-            border-radius: 12px;
-            border: 1px solid #333;
-            min-width: 400px;
-            box-shadow: 0 20px 60px rgba(0,0,0,0.5);
-        }
-        
-        .auth-box h2 {
-            color: #fff;
-            margin-bottom: 10px;
-            font-size: 24px;
-        }
-        
-        .auth-box p {
-            color: #999;
-            margin-bottom: 30px;
-            font-size: 14px;
-        }
-        
-        .form-group {
-            margin-bottom: 20px;
-        }
-        
-        .form-group label {
-            display: block;
-            margin-bottom: 8px;
-            color: #d4d4d4;
-            font-weight: 600;
-            font-size: 14px;
-        }
-        
-        .form-group input {
-            width: 100%;
-            padding: 12px 16px;
-            background: #252526;
-            border: 1px solid #3e3e42;
-            border-radius: 6px;
-            color: #fff;
-            font-family: inherit;
-            font-size: 14px;
-            outline: none;
-            transition: border-color 0.3s;
-        }
-        
-        .form-group input:focus {
-            border-color: #27c93f;
-        }
-        
-        .btn {
-            width: 100%;
-            padding: 14px;
-            background: #27c93f;
-            color: #1e1e1e;
-            border: none;
-            border-radius: 6px;
-            font-family: inherit;
-            font-size: 14px;
-            font-weight: bold;
-            cursor: pointer;
-            transition: all 0.3s;
-        }
-        
-        .btn:hover {
-            background: #22b835;
-            transform: translateY(-1px);
-        }
-        
-        .hidden {
-            display: none !important;
-        }
-        
-        .scrollbar::-webkit-scrollbar {
-            width: 8px;
-        }
-        
-        .scrollbar::-webkit-scrollbar-track {
-            background: #1e1e1e;
-        }
-        
-        .scrollbar::-webkit-scrollbar-thumb {
-            background: #3e3e42;
-            border-radius: 4px;
-        }
-        
-        .scrollbar::-webkit-scrollbar-thumb:hover {
-            background: #4e4e52;
-        }
-        
-        .ascii-art {
-            color: #27c93f;
-            font-size: 12px;
-            line-height: 1.2;
-            margin-bottom: 15px;
-        }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>WatNexus installer</title>
+<style>
+    :root { --bg: #0b141a; --panel: #111b21; --line: #233138; --text: #e9edef; --muted: #8696a0; --green: #25d366; --red: #f15c6d; --amber: #f5a623; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    a { color: var(--green); }
+    code, pre, input.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 60px; }
+    header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+    header h1 { margin: 0; font-size: 1.25rem; }
+    header h1 span { color: var(--green); }
+    .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; background: rgba(245, 166, 35, .15); color: var(--amber); font-size: .8rem; font-weight: 600; }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+    .panel h2 { margin: 0 0 10px; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .side { display: grid; gap: 16px; }
+    .btns { display: grid; gap: 6px; }
+    button, .btn { font: inherit; border: 1px solid var(--line); background: #1a262d; color: var(--text); padding: 8px 12px; border-radius: 8px; cursor: pointer; text-align: left; }
+    button:hover { border-color: var(--green); }
+    button.primary { background: var(--green); border-color: var(--green); color: #052e16; font-weight: 700; text-align: center; }
+    button.danger:hover { border-color: var(--red); }
+    button small { display: block; color: var(--muted); font-size: .78rem; }
+    button:disabled { opacity: .5; cursor: wait; }
+    input { font: inherit; width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: #0b141a; color: var(--text); }
+    input:focus { outline: 2px solid var(--green); outline-offset: -1px; }
+    label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
+    .term { display: grid; grid-template-rows: auto minmax(360px, 60vh) auto; gap: 10px; }
+    .runbar { display: flex; gap: 8px; }
+    .runbar .prefix { align-self: center; color: var(--muted); white-space: nowrap; font-family: ui-monospace, monospace; }
+    .runbar button { white-space: nowrap; }
+    #out { margin: 0; overflow: auto; padding: 14px; background: #060b0e; border: 1px solid var(--line); border-radius: 10px; font-size: .84rem; white-space: pre-wrap; word-break: break-word; }
+    #out .cmd { color: var(--green); }
+    #out .err { color: var(--red); }
+    #out .note { color: var(--muted); }
+    .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: .85rem; }
+    .checks li::before { content: '✓ '; color: var(--green); font-weight: 700; }
+    .checks li.bad::before { content: '✗ '; color: var(--red); }
+    .checks li.bad span { display: block; color: var(--muted); font-size: .78rem; margin-left: 1.1em; }
+    .muted { color: var(--muted); font-size: .85rem; }
+    .login { max-width: 420px; margin: 10vh auto; display: grid; gap: 14px; }
+    .error { padding: 10px 12px; border-radius: 8px; background: rgba(241, 92, 109, .12); color: var(--red); }
+    .warn { padding: 10px 12px; border-radius: 8px; background: rgba(245, 166, 35, .12); color: var(--amber); font-size: .85rem; }
+    #cmdlist { max-height: 360px; overflow: auto; display: grid; gap: 2px; }
+    #cmdlist button { border: 0; background: transparent; padding: 5px 6px; font-size: .82rem; }
+    #cmdlist button:hover { background: #1a262d; }
+    #cmdlist b { font-family: ui-monospace, monospace; font-weight: 600; }
+    #cmdlist .tag { font-size: .7rem; padding: 0 6px; border-radius: 4px; margin-left: 4px; }
+    #cmdlist .tag.d { background: rgba(241, 92, 109, .15); color: var(--red); }
+    #cmdlist .tag.b { background: rgba(134, 150, 160, .2); color: var(--muted); }
+    dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; max-width: 460px; }
+    dialog::backdrop { background: rgba(0, 0, 0, .6); }
+    @media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } .term { grid-template-rows: auto minmax(300px, 55vh) auto; } }
+</style>
 </head>
 <body>
-    <?php if (!$authenticated): ?>
-    <div class="auth-overlay" id="authOverlay">
-        <div class="auth-box">
-            <div class="ascii-art">
- ____                     _        ____            _             _     ____            _             _       
-/ ___| _ __   ___   ___ | |_ _ __/ ___| _ __ ___ | |_ _ __ ___ | |   |  _ \  __ _ ___| |__   __ _| |_ ___ 
-\___ \| '_ \ / _ \ / _ \| __| '__\___ \| '_ ` _ \| __| '_ ` _ \| |   | | | |/ _` / __| '_ \ / _` | __/ _ \
- ___) | |_) | (_) | (_) | |_| |   ___) | | | | | | |_| | | | | | |   | |_| | (_| \__ \ | | | (_| | ||  __/
-|____/| .__/ \___/ \___/ \__|_|  |____/|_| |_| |_|\__|_| |_| |_|_|  |____/ \__,_|___/_| |_|\__,_|\__\___|
-      |_|                                                                                                     
-            </div>
-            <h2>🔐 Authentication Required</h2>
-            <p>Enter the installation password to access the terminal</p>
-            <form method="POST">
-                <div class="form-group">
-                    <label for="password">Password:</label>
-                    <input type="password" id="password" name="password" required placeholder="Enter installation password" autofocus>
-                </div>
-                <button type="submit" class="btn">Access Terminal</button>
-            </form>
-        </div>
-    </div>
-    <?php endif; ?>
-    
-    <div class="terminal-container <?php echo $authenticated ? '' : 'hidden'; ?>" id="terminalContainer">
-        <div class="terminal-header">
-            <div class="terminal-dot dot-red"></div>
-            <div class="terminal-dot dot-yellow"></div>
-            <div class="terminal-dot dot-green"></div>
-            <span class="terminal-title">WakahQuotation Terminal v1.0 - Installation & Setup</span>
-        </div>
-        
-        <div class="terminal-body scrollbar" id="terminalOutput">
-            <div class="terminal-output" id="output"></div>
-        </div>
-        
-        <div class="terminal-input-area">
-            <span class="prompt-symbol">❯</span>
-            <input 
-                type="text" 
-                id="commandInput" 
-                placeholder="Type 'help' to see available commands..." 
-                autocomplete="off"
-                spellcheck="false"
-            >
-        </div>
-    </div>
-    
-    <script>
-        const commands = <?php echo json_encode($commands); ?>;
-        const output = document.getElementById('output');
-        const input = document.getElementById('commandInput');
-        const terminalOutput = document.getElementById('terminalOutput');
-        let commandHistory = [];
-        let historyIndex = -1;
-        
-        function appendOutput(text, type = 'output') {
-            const line = document.createElement('div');
-            line.className = `terminal-line ${type}`;
-            line.textContent = text;
-            output.appendChild(line);
-            terminalOutput.scrollTop = terminalOutput.scrollHeight;
-        }
-        
-        function appendPrompt(command) {
-            const line = document.createElement('div');
-            line.className = 'terminal-line';
-            line.innerHTML = `<span class="prompt">user@wakah:~$</span> <span class="command">${command}</span>`;
-            output.appendChild(line);
-        }
-        
-        function scrollToBottom() {
-            terminalOutput.scrollTop = terminalOutput.scrollHeight;
-        }
-        
-        async function executeCommand(command) {
-            const trimmedCommand = command.trim().toLowerCase();
-            
-            if (!trimmedCommand) return;
-            
-            commandHistory.unshift(command);
-            historyIndex = -1;
-            
-            appendPrompt(command);
-            
-            if (trimmedCommand === 'clear') {
-                output.innerHTML = '';
-                return;
-            }
-            
-            if (trimmedCommand === 'help') {
-                appendOutput('');
-                appendOutput('📚 Available Commands:', 'info');
-                appendOutput('═'.repeat(60), 'info');
-                Object.keys(commands).forEach(cmd => {
-                    const padding = ' '.repeat(25 - cmd.length);
-                    appendOutput(`  ${cmd}${padding}${commands[cmd].description}`, 'output');
-                });
-                appendOutput('═'.repeat(60), 'info');
-                appendOutput('💡 Tip: Use arrow keys ↑↓ to navigate command history', 'info');
-                appendOutput('💡 You can also type raw shell commands (e.g. composer dump-autoload)', 'info');
-                appendOutput('');
-                return;
-            }
-            
-            appendOutput('⏳ Executing...', 'warning');
-            
-            try {
-                const formData = new FormData();
-                formData.append('command', trimmedCommand);
-                formData.append('password', '<?php echo $password; ?>');
-                
-                const response = await fetch(window.location.href, {
-                    method: 'POST',
-                    body: formData,
-                    headers: {
-                        'X-Requested-With': 'XMLHttpRequest'
-                    }
-                });
-                
-                const text = await response.text();
-                let result;
-                try {
-                    result = JSON.parse(text);
-                } catch (e) {
-                    appendOutput('❌ Invalid response from server', 'error');
-                    return;
-                }
-                
-                const outputLines = output.querySelectorAll('.terminal-line');
-                if (outputLines.length > 0) {
-                    const lastLine = outputLines[outputLines.length - 1];
-                    if (lastLine.textContent === '⏳ Executing...') {
-                        lastLine.remove();
-                    }
-                }
-                
-                if (result.output === 'CLEAR_SCREEN') {
-                    output.innerHTML = '';
-                    return;
-                }
-                
-                if (result.success) {
-                    const lines = result.output.split('\n');
-                    lines.forEach(line => {
-                        if (line.includes('✅') || line.includes('🎉') || line.includes('Complete') || line.includes('successfully')) {
-                            appendOutput(line, 'success');
-                        } else if (line.includes('⚠️') || line.includes('WARNING')) {
-                            appendOutput(line, 'warning');
-                        } else if (line.includes('❌') || line.includes('Error')) {
-                            appendOutput(line, 'error');
-                        } else if (line.includes('ℹ️') || line.includes('info')) {
-                            appendOutput(line, 'info');
-                        } else {
-                            appendOutput(line, 'output');
-                        }
-                    });
-                } else {
-                    appendOutput(result.output, 'error');
-                }
-            } catch (error) {
-                appendOutput(`❌ Error: ${error.message}`, 'error');
-            }
-        }
-        
-        input.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') {
-                executeCommand(this.value);
-                this.value = '';
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                if (historyIndex < commandHistory.length - 1) {
-                    historyIndex++;
-                    this.value = commandHistory[historyIndex];
-                }
-            } else if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                if (historyIndex > 0) {
-                    historyIndex--;
-                    this.value = commandHistory[historyIndex];
-                } else {
-                    historyIndex = -1;
-                    this.value = '';
-                }
-            } else if (e.key === 'Tab') {
-                e.preventDefault();
-                const value = this.value.toLowerCase();
-                const matches = Object.keys(commands).filter(cmd => cmd.startsWith(value));
-                if (matches.length === 1) {
-                    this.value = matches[0];
-                } else if (matches.length > 1) {
-                    appendPrompt(this.value);
-                    appendOutput(matches.join('  '), 'info');
-                    this.value = '';
-                }
-            } else if (e.key === 'l' && e.ctrlKey) {
-                e.preventDefault();
-                output.innerHTML = '';
-            }
-        });
-        
-        // Auto-focus input
-        input.focus();
-        
-        // Keep focus on input when clicking terminal
-        document.querySelector('.terminal-body').addEventListener('click', function() {
-            input.focus();
-        });
-        
-        // Initial welcome message
-        <?php if ($authenticated): ?>
-        appendOutput('╔════════════════════════════════════════════════════════════════╗', 'success');
-        appendOutput('║  Welcome to WakahQuotation Terminal v1.0                      ║', 'success');
-        appendOutput('║  Installation & Setup Interface                                ║', 'success');
-        appendOutput('╚════════════════════════════════════════════════════════════════╝', 'success');
-        appendOutput('');
-        appendOutput('💡 Type "help" to see available commands', 'info');
-        appendOutput('💡 Use Tab for autocomplete, ↑↓ for history, Ctrl+L to clear', 'info');
-        appendOutput('');
+<div class="wrap">
+<?php if (! $authed): ?>
+    <form class="panel login" method="post" autocomplete="off">
+        <h1 style="margin:0;font-size:1.3rem">WatNexus <span style="color:var(--green)">installer</span></h1>
+        <p class="muted" style="margin:0">Sign in with INSTALLER_PASSWORD from .env.</p>
+        <?php if ($locked): ?><div class="error">Too many failed attempts. Try again later.</div>
+        <?php elseif ($loginError): ?><div class="error"><?= $h($loginError) ?></div><?php endif; ?>
+        <input type="hidden" name="action" value="login">
+        <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
+        <label>Password <input type="password" name="password" required autofocus <?= $locked ? 'disabled' : '' ?>></label>
+        <?php if ($totpSecret !== ''): ?>
+            <label>Authenticator code <input class="mono" name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" required placeholder="123 456" <?= $locked ? 'disabled' : '' ?>></label>
         <?php endif; ?>
-    </script>
+        <button class="primary" <?= $locked ? 'disabled' : '' ?>>Sign in</button>
+        <p class="muted" style="margin:0">
+            <?= $state['first_login_at'] ? 'Closes in '.$minutesLeft.' min.' : 'Opens for '.$ttlMinutes.' min after the first sign-in.' ?>
+        </p>
+    </form>
+<?php else: ?>
+    <header>
+        <h1>WatNexus <span>installer</span></h1>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <span class="pill" title="Change INSTALLER_PASSWORD to open a new window">Closes in <span id="left"><?= $minutesLeft ?></span> min</span>
+            <a href="?logout=1&amp;csrf=<?= $h($csrf) ?>">Sign out</a>
+        </div>
+    </header>
+
+    <?php if ($totpSecret === ''): ?>
+        <div class="warn" style="margin-bottom:16px">
+            <strong>Add a second factor:</strong> put <code>INSTALLER_TOTP_SECRET=<?= $h($suggestedTotp) ?></code> in .env and add the same secret to Google Authenticator / Authy (key type: time-based).
+            Sign-in will then also ask for the 6-digit code. <?= $allowedIps ? '' : 'You can also limit the installer to your IP with INSTALLER_ALLOWED_IPS='.$h(wn_ip()).'.' ?>
+        </div>
+    <?php endif; ?>
+
+    <div class="grid">
+        <div class="side">
+            <div class="panel">
+                <h2>Common tasks</h2>
+                <div class="btns">
+                    <button class="primary" data-flow="install">First install<small style="color:#064e2b">checks → key → migrate → seed → link → cache</small></button>
+                    <button data-flow="update">Deploy update<small>migrate → clear → cache → restart queue</small></button>
+                    <button data-run="migrate">Run migrations<small>migrate --force</small></button>
+                    <button data-run="optimize:clear">Clear all caches<small>optimize:clear</small></button>
+                    <button data-flow="cache">Rebuild caches<small>optimize + filament + icons</small></button>
+                    <button data-run="storage:link">Storage link<small>storage:link</small></button>
+                    <button data-run="watnexus:check --offline">Check setup<small>watnexus:check</small></button>
+                    <button data-run="queue:restart">Restart queue workers<small>queue:restart</small></button>
+                    <button data-run="queue:retry all">Retry failed jobs<small>queue:retry all</small></button>
+                    <button data-run="schedule:list">Show scheduled tasks<small>schedule:list</small></button>
+                </div>
+            </div>
+
+            <div class="panel">
+                <h2>WatNexus</h2>
+                <div class="btns">
+                    <button data-run="billing:register-c2b-urls">Register M-Pesa Paybill URLs<small>billing:register-c2b-urls</small></button>
+                    <button data-run="billing:check-subscriptions">Check subscriptions now<small>billing:check-subscriptions</small></button>
+                    <button data-run="whatsapp:sync-templates">Sync WhatsApp templates<small>whatsapp:sync-templates</small></button>
+                    <button data-run="campaigns:dispatch-scheduled">Send due campaigns<small>campaigns:dispatch-scheduled</small></button>
+                    <button data-run="permissions:generate-models">Generate permissions<small>permissions:generate-models</small></button>
+                    <button data-run="up">Bring site online<small>up</small></button>
+                </div>
+            </div>
+
+            <div class="panel">
+                <h2>Composer</h2>
+                <div class="btns">
+                    <button data-composer="install">composer install<small>--no-dev --optimize-autoloader</small></button>
+                    <button data-composer="dump-autoload">composer dump-autoload<small>--optimize</small></button>
+                </div>
+            </div>
+
+            <div class="panel">
+                <h2>Super admin account</h2>
+                <form id="admin" class="btns" autocomplete="off">
+                    <label>Email <input name="email" type="email" required></label>
+                    <label>Name <input name="name" placeholder="Super Admin"></label>
+                    <label>New password (12+ characters) <input name="password" type="password" minlength="12" required autocomplete="new-password"></label>
+                    <button>Create or reset</button>
+                </form>
+            </div>
+
+            <div class="panel">
+                <h2>Server checks</h2>
+                <ul class="checks" id="checks"><li class="note">Loading…</li></ul>
+            </div>
+        </div>
+
+        <div class="term">
+            <form class="runbar" id="run">
+                <span class="prefix">php artisan</span>
+                <input class="mono" id="cmd" list="cmds" placeholder="any command, e.g. migrate:status" autocomplete="off" spellcheck="false" autocapitalize="off">
+                <datalist id="cmds"></datalist>
+                <button class="primary">Run</button>
+            </form>
+            <pre id="out"><span class="note">Ready. Pick a task, or type any Artisan command above (Tab/↑ for history).
+Production prompts are answered with --force automatically; commands that delete data ask you to confirm first.</span></pre>
+            <div class="panel">
+                <h2>All Artisan commands <input id="filter" placeholder="filter…" style="width:auto;display:inline-block;padding:3px 8px;margin-left:8px;font-size:.8rem"></h2>
+                <div id="cmdlist" class="muted">Loading…</div>
+            </div>
+        </div>
+    </div>
+
+    <dialog id="confirm">
+        <form method="dialog" style="display:grid;gap:12px">
+            <strong id="confirm-title">Are you sure?</strong>
+            <p id="confirm-text" class="muted" style="margin:0"></p>
+            <label>Type <code><?= $h(WN_CONFIRM_PHRASE) ?></code> to continue <input id="confirm-input" autocomplete="off"></label>
+            <div style="display:flex;gap:8px;justify-content:flex-end">
+                <button value="cancel">Cancel</button>
+                <button value="ok" class="primary">Run it</button>
+            </div>
+        </form>
+    </dialog>
+
+<script>
+(() => {
+    const CSRF = <?= json_encode($csrf) ?>;
+    const PHRASE = <?= json_encode(WN_CONFIRM_PHRASE) ?>;
+    const out = document.getElementById('out');
+    const cmd = document.getElementById('cmd');
+    const history = [];
+    let hIndex = 0, busy = false;
+
+    const FLOWS = {
+        install: ['@checks', 'key:generate', 'migrate', 'db:seed', 'storage:link', 'optimize:clear', 'optimize', 'filament:optimize', 'watnexus:check --offline'],
+        update: ['migrate', 'optimize:clear', 'optimize', 'filament:optimize', 'queue:restart'],
+        cache: ['optimize', 'filament:optimize', 'icons:cache'],
+    };
+
+    function write(text, cls) {
+        const span = document.createElement('span');
+        if (cls) span.className = cls;
+        span.textContent = text + '\n';
+        out.appendChild(span);
+        out.scrollTop = out.scrollHeight;
+    }
+
+    async function api(payload) {
+        const res = await fetch('install.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF },
+            body: JSON.stringify(payload),
+            credentials: 'same-origin',
+        });
+        let data;
+        try { data = await res.json(); } catch { data = { ok: false, output: 'Server error (HTTP ' + res.status + '). Check storage/logs.' }; }
+        if (data.logout) setTimeout(() => location.reload(), 1500);
+        return data;
+    }
+
+    function setBusy(on) {
+        busy = on;
+        document.querySelectorAll('button').forEach(b => { if (!b.closest('dialog')) b.disabled = on; });
+    }
+
+    function askConfirm(command, reason) {
+        const dialog = document.getElementById('confirm');
+        document.getElementById('confirm-title').textContent = 'php artisan ' + command;
+        document.getElementById('confirm-text').textContent = reason;
+        const input = document.getElementById('confirm-input');
+        input.value = '';
+        dialog.showModal();
+        return new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok' ? input.value.trim() : null), { once: true }));
+    }
+
+    async function runArtisan(command, { skipConfirmFor = [] } = {}) {
+        write('$ php artisan ' + command, 'cmd');
+        let data = await api({ type: 'artisan', command });
+        if (data.needs_confirm) {
+            if (skipConfirmFor.includes(command.split(' ')[0])) {
+                write('Skipped: ' + data.output, 'note');
+                return true;
+            }
+            const typed = await askConfirm(command, data.output);
+            if (typed === null) { write('Cancelled.', 'note'); return false; }
+            if (typed !== PHRASE) { write('Confirmation text did not match. Not run.', 'err'); return false; }
+            data = await api({ type: 'artisan', command, confirm: typed });
+        }
+        write(data.output, data.ok ? '' : 'err');
+        if (data.exit !== undefined) write('exit ' + data.exit, data.ok ? 'note' : 'err');
+        return data.ok;
+    }
+
+    async function runFlow(name) {
+        if (busy) return;
+        setBusy(true);
+        write('── ' + name + ' ──', 'note');
+        for (const step of FLOWS[name]) {
+            if (step === '@checks') {
+                const failed = await loadChecks();
+                if (failed.some(c => c.label.startsWith('vendor'))) { write('Install Composer dependencies first.', 'err'); break; }
+                continue;
+            }
+            // In "install", an existing APP_KEY must be kept, so skip instead of asking.
+            const ok = await runArtisan(step, { skipConfirmFor: name === 'install' ? ['key:generate'] : [] });
+            if (!ok && !['filament:optimize', 'icons:cache', 'watnexus:check'].includes(step.split(' ')[0])) {
+                write('Stopped at "' + step + '". Fix the error above, then continue.', 'err');
+                break;
+            }
+        }
+        write('── done ──', 'note');
+        setBusy(false);
+    }
+
+    async function loadChecks() {
+        const data = await api({ type: 'checks' });
+        const list = document.getElementById('checks');
+        list.innerHTML = '';
+        (data.checks || []).forEach(c => {
+            const li = document.createElement('li');
+            li.className = c.ok ? '' : 'bad';
+            li.textContent = c.label;
+            if (!c.ok) { const s = document.createElement('span'); s.textContent = c.fix; li.appendChild(s); }
+            list.appendChild(li);
+        });
+        return (data.checks || []).filter(c => !c.ok);
+    }
+
+    let allCommands = [];
+    async function loadCommands() {
+        const data = await api({ type: 'commands' });
+        allCommands = data.commands || [];
+        document.getElementById('cmds').innerHTML = allCommands.filter(c => !c.blocked).map(c => `<option value="${c.name}">`).join('');
+        renderCommands('');
+    }
+
+    function renderCommands(filter) {
+        const box = document.getElementById('cmdlist');
+        const f = filter.toLowerCase();
+        const items = allCommands.filter(c => !f || c.name.includes(f) || (c.description || '').toLowerCase().includes(f));
+        box.innerHTML = '';
+        if (!items.length) { box.textContent = allCommands.length ? 'No match.' : 'Commands appear once dependencies are installed.'; return; }
+        items.forEach(c => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.title = c.usage;
+            b.innerHTML = '<b></b><span class="tag"></span> <span class="muted"></span>';
+            b.querySelector('b').textContent = c.name;
+            const tag = b.querySelector('.tag');
+            if (c.blocked) { tag.textContent = 'SSH only'; tag.classList.add('b'); } else if (c.destructive) { tag.textContent = 'confirm'; tag.classList.add('d'); } else tag.remove();
+            b.querySelector('.muted').textContent = c.description;
+            b.addEventListener('click', () => { cmd.value = c.name + ' '; cmd.focus(); });
+            box.appendChild(b);
+        });
+    }
+
+    document.getElementById('filter').addEventListener('input', e => renderCommands(e.target.value));
+
+    document.getElementById('run').addEventListener('submit', async e => {
+        e.preventDefault();
+        const value = cmd.value.trim().replace(/^(php\s+)?artisan\s+/, '');
+        if (!value || busy) return;
+        history.push(value); hIndex = history.length;
+        cmd.value = '';
+        setBusy(true);
+        await runArtisan(value);
+        setBusy(false);
+        cmd.focus();
+    });
+
+    cmd.addEventListener('keydown', e => {
+        if (e.key === 'ArrowUp' && hIndex > 0) { cmd.value = history[--hIndex]; e.preventDefault(); }
+        if (e.key === 'ArrowDown') { hIndex = Math.min(history.length, hIndex + 1); cmd.value = history[hIndex] || ''; e.preventDefault(); }
+        if (e.key === 'Tab' && cmd.value) {
+            const match = allCommands.find(c => !c.blocked && c.name.startsWith(cmd.value.trim()));
+            if (match) { cmd.value = match.name + ' '; e.preventDefault(); }
+        }
+    });
+
+    document.querySelectorAll('[data-run]').forEach(b => b.addEventListener('click', async () => {
+        if (busy) return;
+        setBusy(true); await runArtisan(b.dataset.run); setBusy(false);
+    }));
+    document.querySelectorAll('[data-flow]').forEach(b => b.addEventListener('click', () => runFlow(b.dataset.flow)));
+    document.querySelectorAll('[data-composer]').forEach(b => b.addEventListener('click', async () => {
+        if (busy) return;
+        setBusy(true);
+        write('$ composer ' + b.dataset.composer + ' (this can take a few minutes)', 'cmd');
+        const data = await api({ type: 'composer', command: b.dataset.composer });
+        write(data.output, data.ok ? '' : 'err');
+        setBusy(false);
+        loadChecks(); loadCommands();
+    }));
+
+    document.getElementById('admin').addEventListener('submit', async e => {
+        e.preventDefault();
+        if (busy) return;
+        const f = new FormData(e.target);
+        setBusy(true);
+        write('Setting super admin ' + f.get('email') + '…', 'cmd');
+        const data = await api({ type: 'super_admin', email: f.get('email'), name: f.get('name'), password: f.get('password') });
+        write(data.output, data.ok ? '' : 'err');
+        if (data.ok) e.target.reset();
+        setBusy(false);
+    });
+
+    let left = <?= (int) $minutesLeft ?>;
+    setInterval(() => { left = Math.max(0, left - 1); document.getElementById('left').textContent = left; if (!left) location.reload(); }, 60000);
+
+    loadChecks();
+    loadCommands();
+})();
+</script>
+<?php endif; ?>
+</div>
 </body>
 </html>
