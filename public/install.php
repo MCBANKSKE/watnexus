@@ -46,8 +46,13 @@ function wn_env(): array
     foreach (@file(WN_BASE.'/.env', FILE_IGNORE_NEW_LINES) ?: [] as $line) {
         if (preg_match('/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/', $line, $m)) {
             $value = trim($m[2]);
-            if (strlen($value) >= 2 && ($value[0] === '"' || $value[0] === "'") && substr($value, -1) === $value[0]) {
-                $value = substr($value, 1, -1);
+            if ($value !== '' && ($value[0] === '"' || $value[0] === "'")) {
+                // Quoted: take what's inside the quotes, ignore anything after.
+                $end = strpos($value, $value[0], 1);
+                $value = $end === false ? substr($value, 1) : substr($value, 1, $end - 1);
+            } else {
+                // Unquoted: " # ..." starts a comment, as in Laravel's .env parser.
+                $value = trim((string) preg_replace('/(^|\s+)#.*$/', '', $value));
             }
             $env[$m[1]] = $value;
         }
@@ -638,7 +643,8 @@ $h = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
         <label>Password <input type="password" name="password" required autofocus <?= $locked ? 'disabled' : '' ?>></label>
         <?php if ($totpSecret !== ''): ?>
-            <label>Authenticator code <input class="mono" name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" required placeholder="123 456" <?= $locked ? 'disabled' : '' ?>></label>
+            <label>Authenticator code <input class="mono" name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" required placeholder="123 456" <?= $locked ? 'disabled' : '' ?>>
+                <small>The 6-digit code from your authenticator app for the INSTALLER_TOTP_SECRET in .env. Not set one up? Clear that line in .env.</small></label>
         <?php endif; ?>
         <button class="primary" <?= $locked ? 'disabled' : '' ?>>Sign in</button>
         <p class="muted" style="margin:0">

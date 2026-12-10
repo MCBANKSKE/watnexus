@@ -47,9 +47,7 @@ class MpesaClient
             throw new RuntimeException('M-Pesa payments are not set up yet. Please contact support.');
         }
 
-        $key = 'mpesa:token:'.md5(config('services.mpesa.consumer_key').$this->baseUrl());
-
-        return Cache::remember($key, now()->addMinutes(50), function () {
+        return Cache::remember($this->tokenCacheKey(), now()->addMinutes(50), function () {
             $response = Http::timeout(20)
                 ->withBasicAuth(config('services.mpesa.consumer_key'), config('services.mpesa.consumer_secret'))
                 ->get($this->baseUrl().'/oauth/v1/generate', ['grant_type' => 'client_credentials']);
@@ -62,6 +60,17 @@ class MpesaClient
 
             return $token;
         });
+    }
+
+    protected function tokenCacheKey(): string
+    {
+        return 'mpesa:token:'.md5(config('services.mpesa.consumer_key').$this->baseUrl());
+    }
+
+    /** Drop the cached token, e.g. after products were added to the Daraja app. */
+    public function forgetToken(): void
+    {
+        Cache::forget($this->tokenCacheKey());
     }
 
     protected function http(): PendingRequest
@@ -138,22 +147,40 @@ class MpesaClient
     }
 
     /** Register the Paybill confirmation/validation URLs with Safaricom. */
-    public function registerC2bUrls(string $confirmationUrl, string $validationUrl): array
+    public function registerC2bUrls(string $confirmationUrl, string $validationUrl, ?string $version = null): array
     {
-        $version = config('services.mpesa.c2b_version', 'v1') === 'v2' ? 'v2' : 'v1';
+        $version ??= config('services.mpesa.c2b_version', 'v1');
+        $version = $version === 'v2' ? 'v2' : 'v1';
 
-        $response = $this->http()->post($this->baseUrl()."/mpesa/c2b/{$version}/registerurl", [
+        $send = fn () => $this->http()->post($this->baseUrl()."/mpesa/c2b/{$version}/registerurl", [
             'ShortCode' => $this->shortcode(),
             'ResponseType' => 'Completed',
             'ConfirmationURL' => $confirmationUrl,
             'ValidationURL' => $validationUrl,
         ]);
 
+        $response = $send();
+
+        // A cached token from before the app got the C2B product: retry with a fresh one.
+        if (self::isInvalidToken($response)) {
+            $this->forgetToken();
+            $response = $send();
+        }
+
         if (! $response->successful()) {
+            if (self::isInvalidToken($response)) {
+                throw new InvalidMpesaTokenException('Safaricom rejected the URL registration ('.$version.'): '.$this->errorMessage($response));
+            }
+
             throw new RuntimeException('Safaricom rejected the URL registration: '.$this->errorMessage($response));
         }
 
         return $response->json() ?? [];
+    }
+
+    public static function isInvalidToken(Response $response): bool
+    {
+        return $response->status() === 401 || str_contains(strtolower((string) $response->json('errorMessage')), 'invalid access token');
     }
 
     /** Map Daraja ResultCodes to payment states. */
