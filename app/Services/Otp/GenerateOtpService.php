@@ -8,6 +8,7 @@ use App\Models\MessageTemplate;
 use App\Models\OtpVerification;
 use App\Models\Scopes\CompanyScope;
 use App\Models\WhatsAppPhoneNumber;
+use App\Services\Billing\BillingService;
 use App\Services\Messaging\OutboundMessageService;
 use App\Services\Messaging\TemplateComponentBuilder;
 use Illuminate\Support\Facades\Hash;
@@ -45,6 +46,10 @@ class GenerateOtpService
         ?string $language = null,
         bool $deliver = true,
     ): array {
+        if ($deliver) {
+            app(BillingService::class)->ensureCanSend($company);
+        }
+
         $contact ??= $this->outbound->contactFor($company, $phone);
         $phone = $contact->phone;
 

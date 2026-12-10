@@ -48,6 +48,10 @@ class SendCampaignService
             throw new RuntimeException('This account is suspended.');
         }
 
+        if ($company = \App\Models\Company::find($campaign->company_id)) {
+            app(\App\Services\Billing\BillingService::class)->ensureCanSend($company);
+        }
+
         $template = $campaign->messageTemplate()->withoutGlobalScopes()->first();
 
         if (! $template?->isApproved()) {

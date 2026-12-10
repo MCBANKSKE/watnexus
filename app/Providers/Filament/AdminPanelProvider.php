@@ -121,6 +121,10 @@ class AdminPanelProvider extends PanelProvider
                     ? view('filament.impersonation-banner')
                     : '',
             )
+            ->renderHook(
+                \Filament\View\PanelsRenderHook::BODY_START,
+                fn () => view('filament.billing-banner'),
+            )
             ->userMenuItems([
                 'account' => \Filament\Actions\Action::make('account')
                     ->label('Account settings')

@@ -33,6 +33,7 @@ class Company extends Model
     protected $casts = [
         'settings' => 'array',
         'metadata' => 'array',
+        'billing_balance' => 'decimal:2',
     ];
 
     /**
@@ -251,5 +252,13 @@ class Company extends Model
                 'trialing',
             ])
             ->latestOfMany();
+    }
+
+    /**
+     * Subscription payments (M-Pesa).
+     */
+    public function payments()
+    {
+        return $this->hasMany(Payment::class);
     }
 }

@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\ContactList;
 use App\Models\Scopes\CompanyScope;
+use App\Services\Billing\BillingService;
 use App\Support\Phone;
 use RuntimeException;
 
@@ -42,6 +43,9 @@ class ContactImportService
         $columns = null;
         $line = 0;
         $contactIds = [];
+        $limit = app(BillingService::class)->usage($company)['contacts'];
+        $room = $limit['limit'] === null ? PHP_INT_MAX : max(0, $limit['limit'] - $limit['used']);
+        $overLimit = 0;
 
         try {
             while (($row = fgetcsv($handle, 0, $this->delimiter($path))) !== false) {
@@ -82,7 +86,16 @@ class ContactImportService
                     ->withTrashed()
                     ->firstOrNew(['company_id' => $company->id, 'phone' => $phone]);
 
-                $isNew = ! $contact->exists;
+                $isNew = ! $contact->exists || $contact->trashed();
+
+                if ($isNew && $room <= 0) {
+                    $result['skipped']++;
+                    $overLimit++;
+
+                    continue;
+                }
+
+                $isNew && $room--;
 
                 $contact->fill($attributes);
                 $contact->status ??= 'active';
@@ -94,6 +107,10 @@ class ContactImportService
             }
         } finally {
             fclose($handle);
+        }
+
+        if ($overLimit) {
+            array_unshift($result['errors'], "{$overLimit} new contact(s) not added: your plan allows ".number_format($limit['limit']).' contacts. Upgrade under Billing to add more.');
         }
 
         if ($list && $contactIds) {

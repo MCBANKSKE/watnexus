@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\ContactController;
 use App\Http\Controllers\Api\V1\MessageController;
 use App\Http\Controllers\Api\V1\OtpController;
 use App\Http\Controllers\Api\V1\TemplateController;
+use App\Http\Controllers\Billing\MpesaCallbackController;
 use App\Http\Controllers\Webhook\WhatsAppWebhookController;
 use App\Support\ApiResponse;
 use Illuminate\Support\Facades\Route;
@@ -47,6 +48,24 @@ Route::prefix('v1/webhooks')
         // POST — Meta webhook event delivery (status updates, inbound messages).
         Route::post('whatsapp', [WhatsAppWebhookController::class, 'receive'])
             ->name('whatsapp.receive');
+    });
+
+/*
+|--------------------------------------------------------------------------
+| Billing callbacks (Safaricom Daraja)
+|--------------------------------------------------------------------------
+|
+| Protected by a secret token in the path. Safaricom rejects callback URLs
+| containing words like "mpesa", so keep these neutral.
+|
+*/
+
+Route::prefix('v1/billing/callbacks/{token}')
+    ->name('billing.callbacks.')
+    ->group(function () {
+        Route::post('stk', [MpesaCallbackController::class, 'stk'])->name('stk');
+        Route::post('c2b/validate', [MpesaCallbackController::class, 'validatePaybill'])->name('c2b.validate');
+        Route::post('c2b/confirm', [MpesaCallbackController::class, 'confirmPaybill'])->name('c2b.confirm');
     });
 
 /*

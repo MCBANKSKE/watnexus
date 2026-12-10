@@ -65,3 +65,32 @@ First run `php artisan watnexus:check --mail=you@example.com` on the server and 
 - New numbers start with Meta's messaging limit tier (e.g. 250 business-initiated conversations / 24h) and grow with quality; watch the *Quality* and *Messaging tier* columns.
 - Contacts with status *Blocked* are skipped by campaigns — use it for opt-outs.
 - Tokens from Embedded Signup do not expire; if a business removes your app's access, reconnect through the Connect page.
+
+## M-Pesa billing (WatNexus plans)
+
+Companies pay for their plan with an M-Pesa prompt (STK Push) or by Paybill with their own account number (e.g. `WN7K3QX`, shown on **System → Billing**). Both are matched automatically.
+
+1. In the [Daraja portal](https://developer.safaricom.co.ke), create an app with **M-Pesa Express** and **C2B** for your Paybill. Complete **Go Live** to get production keys and the Lipa na M-Pesa **passkey**.
+2. Set these in `.env` (never commit them):
+
+   ```env
+   MPESA_ENV=production
+   MPESA_CONSUMER_KEY=...
+   MPESA_CONSUMER_SECRET=...
+   MPESA_SHORTCODE=your-paybill-number
+   MPESA_PASSKEY=...
+   MPESA_CALLBACK_TOKEN=a-long-random-string
+   ```
+
+   `APP_URL` must be your public **https** domain; Safaricom posts results to it.
+3. Run `php artisan config:cache`, then register the Paybill URLs once:
+
+   ```bash
+   php artisan billing:register-c2b-urls
+   ```
+
+   This sends `/api/v1/billing/callbacks/{token}/c2b/confirm` and `/c2b/validate` to Safaricom. Production URLs are hard to change later, so pick the final domain and `MPESA_CALLBACK_TOKEN` first.
+4. Optional: ask Safaricom to enable **external validation** on the Paybill. Payments with an unknown account number are then rejected before the customer pays. Without it, such payments appear under **Super Admin → Payments** as *unmatched*, where you can assign them to a company.
+5. Make sure the scheduler runs (`* * * * * php artisan schedule:run`). `billing:check-subscriptions` runs every 15 minutes: it ends expired trials and plans, emails reminders 3 days before and on expiry, and checks prompts whose result never arrived.
+
+Plans and prices are under **Super Admin → Plans**. Record cash or bank payments under **Super Admin → Payments → Record payment**.

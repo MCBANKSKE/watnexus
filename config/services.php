@@ -61,4 +61,24 @@ return [
         'redirect' => env('GOOGLE_CLIENT_REDIRECT', '/login/google/callback'),
     ],
 
+    /*
+    | M-Pesa (Safaricom Daraja) for WatNexus subscriptions: STK Push prompts
+    | and Paybill (C2B) payments with a per-company account number.
+    */
+    'mpesa' => [
+        'environment' => env('MPESA_ENV', 'sandbox'), // sandbox | production
+        'consumer_key' => env('MPESA_CONSUMER_KEY'),
+        'consumer_secret' => env('MPESA_CONSUMER_SECRET'),
+        // Your Paybill number. Sandbox default is Safaricom's public test Paybill.
+        'shortcode' => env('MPESA_SHORTCODE', '174379'),
+        // Lipa na M-Pesa Online passkey (sandbox default is Safaricom's public test key).
+        'passkey' => env('MPESA_PASSKEY', 'bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919'),
+        // Secret path segment for Safaricom callbacks. Defaults to a value derived from APP_KEY.
+        'callback_token' => env('MPESA_CALLBACK_TOKEN'),
+        // C2B register URL API version: v1, or v2 for production short codes.
+        'c2b_version' => env('MPESA_C2B_VERSION', 'v1'),
+        // Prefix for the per-company Paybill account number.
+        'account_prefix' => env('MPESA_ACCOUNT_PREFIX', 'WN'),
+    ],
+
 ];

@@ -9,6 +9,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\Scopes\CompanyScope;
 use App\Models\WhatsAppPhoneNumber;
+use App\Services\Billing\BillingService;
 use App\Support\Phone;
 use RuntimeException;
 
@@ -89,6 +90,8 @@ class OutboundMessageService
         ?int $senderUserId = null,
         bool $sendNow = false,
     ): Message {
+        app(BillingService::class)->ensureCanSend($company);
+
         $conversation = Conversation::withoutGlobalScope(CompanyScope::class)->firstOrCreate(
             [
                 'company_id' => $company->id,
