@@ -4,7 +4,8 @@ The WatNexus app for Android and iPhone, built with Kotlin Multiplatform and Com
 
 ## What it does
 
-- **Sign in** with the same email and password as the web dashboard. Each phone gets its own token, which is revoked when you sign out. Self-hosted installs can change the server address on the sign-in screen.
+- **Animated splash and welcome page**: the WatNexus mark pops in with signal rings, then a welcome page shows what the app does before sign-in. The launcher icon (Android adaptive + legacy, iOS) is made from the website favicon.
+- **Sign in** with the same email and password as the web dashboard. Each phone gets its own token, which is revoked when you sign out. The app always connects to wat-nexus.com; there is no server setting.
 - **Chats**:
   - Chats from all your WhatsApp numbers in one list, or one number at a time, with unread counts per number.
   - Status tabs (open, unread, pending, closed), search, and pull to refresh.
@@ -31,7 +32,7 @@ The WatNexus app for Android and iPhone, built with Kotlin Multiplatform and Com
 ## Code layout
 
 - `shared/src/commonMain/kotlin/com/example/watnexus/`
-  - `data/`: API client (Ktor), JSON models and the saved session (token, server, company).
+  - `data/`: API client (Ktor), JSON models and the saved session (token, company).
   - `ui/`: theme, icons, shared components.
   - `ui/screens/`: sign in, home tabs, chat, contacts and campaigns.
   - `App.kt`: navigation (a small back stack; Android's back button pops it).

@@ -1,5 +1,13 @@
 package com.example.watnexus
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +28,8 @@ import com.example.watnexus.ui.screens.ContactScreen
 import com.example.watnexus.ui.screens.HomeScreen
 import com.example.watnexus.ui.screens.HomeState
 import com.example.watnexus.ui.screens.LoginScreen
+import com.example.watnexus.ui.screens.SplashScreen
+import com.example.watnexus.ui.screens.WelcomeScreen
 import com.example.watnexus.ui.screens.NewCampaignScreen
 
 /** Screens above the home tabs. */
@@ -65,10 +75,41 @@ fun App() {
         val session = remember { Session() }
         val api = remember { WatNexusApi(session).also { it.onSignedOut = { session.signOut() } } }
 
-        if (!session.signedIn) {
-            LoginScreen(api = api, session = session)
+        var splashDone by remember { mutableStateOf(false) }
+
+        Crossfade(targetState = splashDone, animationSpec = tween(450), label = "splash") { done ->
+            when {
+                !done -> SplashScreen(onFinished = { splashDone = true })
+                !session.signedIn -> SignedOut(api, session)
+                else -> SignedIn(api, session)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignedOut(api: WatNexusApi, session: Session) {
+    var signingIn by remember { mutableStateOf(false) }
+
+    DisposableEffect(signingIn) {
+        val handler = { if (signingIn) { signingIn = false; true } else false }
+        BackPress.handler = handler
+        onDispose { if (BackPress.handler === handler) BackPress.handler = null }
+    }
+
+    AnimatedContent(
+        targetState = signingIn,
+        transitionSpec = {
+            val dir = if (targetState) 1 else -1
+            (slideInHorizontally(tween(320)) { it * dir / 4 } + fadeIn(tween(320)))
+                .togetherWith(slideOutHorizontally(tween(320)) { -it * dir / 4 } + fadeOut(tween(200)))
+        },
+        label = "signedOut",
+    ) { login ->
+        if (login) {
+            LoginScreen(api = api, session = session, onBack = { signingIn = false })
         } else {
-            SignedIn(api, session)
+            WelcomeScreen(onSignIn = { signingIn = true })
         }
     }
 }
@@ -81,8 +122,9 @@ private fun SignedIn(api: WatNexusApi, session: Session) {
     var attempt by remember { mutableStateOf(0) }
 
     DisposableEffect(navigator) {
-        BackPress.handler = { navigator.back() }
-        onDispose { BackPress.handler = null }
+        val handler = { navigator.back() }
+        BackPress.handler = handler
+        onDispose { if (BackPress.handler === handler) BackPress.handler = null }
     }
 
     LaunchedEffect(session.companyId, attempt) {
