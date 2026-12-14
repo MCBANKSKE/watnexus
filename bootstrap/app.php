@@ -34,7 +34,16 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => VerifyRole::class,
             'company.setup' => CheckCompanySetup::class,
             'company.admin' => \App\Http\Middleware\EnsureCompanyAdmin::class,
+            'mobile.company' => \App\Http\Middleware\SetMobileCompany::class,
+            'mobile.admin' => \App\Http\Middleware\EnsureMobileAdmin::class,
         ]);
+
+        // Pick the tenant before route-model binding, so a chat, contact or
+        // campaign id from another company is simply "not found".
+        $middleware->prependToPriorityList(
+            before: \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            prepend: \App\Http\Middleware\SetMobileCompany::class,
+        );
 
         $middleware->api(append: [
             EnsureFrontendRequestsAreStateful::class,

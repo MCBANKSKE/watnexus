@@ -52,6 +52,22 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
                 <input type="search" wire:model.live.debounce.400ms="search" placeholder="Search name, number or message" aria-label="Search conversations">
             </label>
+            @if ($this->phoneNumbers->count() > 1)
+                <div class="wn-numbers" role="tablist" aria-label="WhatsApp number">
+                    <button type="button" role="tab" wire:click="setNumber(null)" aria-selected="{{ $numberId ? 'false' : 'true' }}" class="wn-num {{ $numberId ? '' : 'is-active' }}">
+                        All numbers
+                        @if ($allUnread = $this->phoneNumbers->sum('unread_chats'))<b>{{ $allUnread }}</b>@endif
+                    </button>
+                    @foreach ($this->phoneNumbers as $number)
+                        <button type="button" role="tab" wire:key="num-{{ $number->id }}" wire:click="setNumber({{ $number->id }})" aria-selected="{{ $numberId === $number->id ? 'true' : 'false' }}"
+                                title="{{ $number->label }}" class="wn-num {{ $numberId === $number->id ? 'is-active' : '' }}">
+                            <i class="wn-num__dot {{ $number->status === 'connected' ? 'is-on' : '' }}"></i>
+                            {{ $number->display_name ?: $number->phone_number }}
+                            @if ($number->unread_chats)<b>{{ $number->unread_chats }}</b>@endif
+                        </button>
+                    @endforeach
+                </div>
+            @endif
             <div class="wn-filters" role="tablist">
                 @foreach ($filters as $key => $label)
                     <button type="button" role="tab" wire:click="setFilter('{{ $key }}')" aria-selected="{{ $filter === $key ? 'true' : 'false' }}" class="wn-chip {{ $filter === $key ? 'is-active' : '' }}">
@@ -77,6 +93,9 @@
                     <span class="wn-item__body">
                         <span class="wn-item__row">
                             <span class="wn-item__name">{{ \App\Filament\Pages\Chat::displayName($c) }} <small class="wn-flag">{{ \App\Filament\Pages\Chat::flag($c) }}</small></span>
+                            @if (! $numberId && $this->phoneNumbers->count() > 1 && $item->whatsappPhoneNumber)
+                                <span class="wn-item__via" title="Received on {{ $item->whatsappPhoneNumber->label }}">{{ $item->whatsappPhoneNumber->display_name ?: $item->whatsappPhoneNumber->phone_number }}</span>
+                            @endif
                             <span class="wn-item__time">{{ $item->last_message_at?->isToday() ? $item->last_message_at->format('H:i') : $item->last_message_at?->format('M j') }}</span>
                         </span>
                         <span class="wn-item__row">
@@ -531,6 +550,13 @@
     .wn-search input { width: 100%; padding: 9px 12px 9px 36px; border-radius: 10px; border: 1px solid transparent; background: var(--wn-soft); color: var(--wn-text); font-size: .88rem; }
     .wn-search input:focus { outline: none; border-color: var(--wn-brand); background: var(--wn-bg); box-shadow: 0 0 0 3px var(--wn-brand-soft); }
     .wn-filters { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+    .wn-numbers { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; border-bottom: 1px dashed var(--wn-line); padding-bottom: 8px; }
+    .wn-num { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--wn-line); background: none; color: var(--wn-muted); font-size: .78rem; font-weight: 600; cursor: pointer; white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+    .wn-num b { background: var(--wn-brand); color: #fff; border-radius: 999px; padding: 0 6px; font-size: .7rem; }
+    .wn-num.is-active { border-color: var(--wn-brand); background: var(--wn-brand-soft); color: var(--wn-brand); }
+    .wn-num__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--wn-muted); flex: none; }
+    .wn-num__dot.is-on { background: #22c55e; }
+    .wn-item__via { flex: none; margin-left: auto; font-size: .68rem; font-weight: 600; color: var(--wn-muted); background: var(--wn-soft); border-radius: 6px; padding: 1px 6px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .wn-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; border: 0; background: var(--wn-soft); color: var(--wn-muted); font-size: .8rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
     .wn-chip b { background: var(--wn-line); color: var(--wn-text); border-radius: 999px; padding: 0 6px; font-size: .72rem; }
     .wn-chip.is-active { background: var(--wn-brand-soft); color: var(--wn-brand); }
@@ -680,6 +706,7 @@
     .wn-chat.is-rail .wn-list__label,
     .wn-chat.is-rail .wn-search,
     .wn-chat.is-rail .wn-filters,
+    .wn-chat.is-rail .wn-numbers,
     .wn-chat.is-rail .wn-item__body,
     .wn-chat.is-rail .wn-new span,
     .wn-chat.is-rail .wn-empty-list p, .wn-chat.is-rail .wn-empty-list small, .wn-chat.is-rail .wn-empty-list button { display: none; }
@@ -732,7 +759,7 @@
     @media (max-width: 900px) {
         .wn-chat, .wn-chat.show-info.has-selection { grid-template-columns: 1fr !important; height: calc(100dvh - 7.5rem); border-radius: 14px; }
         .wn-resizer, .wn-hide-mobile, .wn-collapse { display: none !important; }
-        .wn-chat.is-rail .wn-list__label, .wn-chat.is-rail .wn-search, .wn-chat.is-rail .wn-filters, .wn-chat.is-rail .wn-item__body, .wn-chat.is-rail .wn-new span { display: revert; }
+        .wn-chat.is-rail .wn-list__label, .wn-chat.is-rail .wn-search, .wn-chat.is-rail .wn-filters, .wn-chat.is-rail .wn-numbers, .wn-chat.is-rail .wn-item__body, .wn-chat.is-rail .wn-new span { display: revert; }
         .wn-chat.is-rail .wn-item { justify-content: flex-start; padding: 10px; }
         .wn-chat.is-rail .wn-avatar__dot { display: none; }
         .wn-chat.has-selection .wn-list, .wn-chat.is-new .wn-list { display: none; }

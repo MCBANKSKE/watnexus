@@ -46,6 +46,15 @@ class AppServiceProvider extends ServiceProvider
                 });
         });
 
+        // Mobile app: per signed-in user; sign-in attempts per email + IP.
+        RateLimiter::for('mobile', fn (Request $request) => Limit::perMinute(240)
+            ->by('mobile:'.($request->user()?->id ?: $request->ip()))
+            ->response(fn (Request $request, array $headers) => ApiResponse::error('Too many requests. Please slow down.', 429)->withHeaders($headers)));
+
+        RateLimiter::for('mobile-login', fn (Request $request) => Limit::perMinute(6)
+            ->by('mobile-login:'.mb_strtolower((string) $request->input('email')).'|'.$request->ip())
+            ->response(fn (Request $request, array $headers) => ApiResponse::error('Too many sign-in attempts. Try again in a minute.', 429)->withHeaders($headers)));
+
         RateLimiter::for('otp', function (Request $request) {
             return Limit::perMinute(20)
                 ->by($this->limiterKey($request))
