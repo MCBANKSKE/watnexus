@@ -59,7 +59,7 @@ There are therefore no Play "sensitive permission" declarations to fill in (phot
 | Privacy policy | `https://wat-nexus.com/privacy-policy` (has a "WatNexus Mobile App" section) |
 | Ads | **No**, the app contains no ads |
 | App access | **All or some functionality is restricted** → give a reviewer login (see checklist step 6) |
-| Content rating (IARC) | Category **"Utility, productivity, communication or other"**. Violence, sexual content, language, drugs, gambling: none. "Does the app allow users to interact or exchange content?" **Yes** (messages with customers). "Shares user's location?" No. "Allows purchases of digital goods?" No. Expected result: Everyone / PEGI 3 with "Users Interact". |
+| Content rating (IARC) | Category **"Social or communication"** (the app's purpose is messaging customers). Violence, sexual content, language, drugs, gambling: none. "Does the app allow users to interact or exchange content?" **Yes** (messages with customers). "Shares user's location?" No. "Allows purchases of digital goods?" No. Expected result: Everyone / PEGI 3 with "Users Interact". |
 | Target audience | **18 and over** only. It is a business tool; this avoids Families policy requirements. |
 | News app | No |
 | COVID-19 contact tracing / status | No |
