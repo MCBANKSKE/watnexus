@@ -44,7 +44,6 @@ kotlin {
     sourceSets {
         androidMain.dependencies {
             implementation(libs.compose.uiToolingPreview)
-            implementation(libs.compose.uiTooling)
             implementation(libs.ktor.client.okhttp)
         }
         iosMain.dependencies {
@@ -73,10 +72,6 @@ kotlin {
             implementation(libs.androidx.testRunner)
         }
     }
-}
-
-dependencies {
-    androidRuntimeClasspath(libs.compose.uiTooling)
 }
 
 compose.resources {

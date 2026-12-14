@@ -251,18 +251,21 @@ private fun ChatRow(chat: Conversation, showNumber: Boolean, onClick: () -> Unit
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    name,
-                    fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (showNumber && chat.number != null) {
-                    Spacer(Modifier.width(6.dp))
-                    Pill(chat.number.label)
+                // Name and number tag take all the room the time leaves.
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Text(
+                        name,
+                        fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (showNumber && chat.number != null) {
+                        Spacer(Modifier.width(6.dp))
+                        Pill(chat.number.label)
+                    }
                 }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
                 Text(
                     Format.short(chat.lastMessageAt),
                     style = MaterialTheme.typography.labelSmall,

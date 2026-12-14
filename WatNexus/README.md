@@ -76,3 +76,7 @@ All requests send `Authorization: Bearer <token>`. Add `X-Company-Id` to work in
 | GET | `campaigns/{id}`, `campaigns/{id}/recipients` | stats and delivery per contact |
 | POST | `campaigns/{id}/send` | send a draft |
 | GET | `campaign-lists` | contact lists to send to |
+
+## Publishing
+
+See [store/README.md](store/README.md) for the release build, upload key, Play Store listing, Data safety answers and the Play Console checklist.
