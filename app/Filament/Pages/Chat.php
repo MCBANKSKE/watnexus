@@ -10,7 +10,6 @@ use App\Models\MessageTemplate;
 use App\Models\WhatsAppPhoneNumber;
 use App\Services\Messaging\OutboundMessageService;
 use App\Services\Messaging\TemplateComponentBuilder;
-use App\Services\WhatsApp\Messaging\MarkMessageAsReadService;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -20,8 +19,8 @@ use Illuminate\Support\Collection;
 use InvalidArgumentException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
 use Livewire\WithFileUploads;
-use Throwable;
 use UnitEnum;
 
 /**
@@ -60,6 +59,10 @@ class Chat extends Page
     public string $search = '';
 
     public string $filter = 'open';
+
+    /** Show chats of one WhatsApp number only (null = all numbers). */
+    #[Url(as: 'number')]
+    public ?int $numberId = null;
 
     public bool $showNewChat = false;
 
@@ -104,30 +107,26 @@ class Chat extends Page
     // Data
     // ------------------------------------------------------------------
 
+    /**
+     * The company's WhatsApp numbers with their unread chat counts, for the
+     * number filter.
+     */
+    #[Computed]
+    public function phoneNumbers(): Collection
+    {
+        return app(\App\Services\Messaging\InboxService::class)->numbers();
+    }
+
+    public function setNumber(?int $id = null): void
+    {
+        $this->numberId = $id && $this->phoneNumbers->contains('id', $id) ? $id : null;
+        unset($this->conversations, $this->counts);
+    }
+
     protected function conversationsQuery(): Builder
     {
-        return Conversation::query()
-            ->with(['contact' => fn ($q) => $q->withTrashed(), 'whatsappPhoneNumber'])
-            ->when($this->filter === 'unread', fn ($q) => $q->where('unread_count', '>', 0))
-            ->when(in_array($this->filter, ['open', 'pending', 'closed'], true), fn ($q) => $q->where('status', $this->filter))
-            ->when(trim($this->search) !== '', function ($q) {
-                $term = '%'.trim($this->search).'%';
-                $digits = preg_replace('/\D+/', '', $this->search);
-
-                $q->where(function ($q) use ($term, $digits) {
-                    $q->where('last_message', 'like', $term)
-                        ->orWhereHas('contact', function ($c) use ($term, $digits) {
-                            $c->where('name', 'like', $term)->orWhere('whatsapp_name', 'like', $term);
-
-                            if ($digits !== '') {
-                                $c->orWhere('phone', 'like', '%'.$digits.'%');
-                            }
-                        });
-                });
-            })
-            ->orderByRaw('last_message_at IS NULL')
-            ->orderByDesc('last_message_at')
-            ->orderByDesc('id');
+        return app(\App\Services\Messaging\InboxService::class)
+            ->conversations($this->numberId, $this->filter, $this->search);
     }
 
     #[Computed]
@@ -139,13 +138,7 @@ class Chat extends Page
     #[Computed]
     public function counts(): array
     {
-        return [
-            'open' => Conversation::query()->where('status', 'open')->count(),
-            'unread' => Conversation::query()->where('unread_count', '>', 0)->count(),
-            'pending' => Conversation::query()->where('status', 'pending')->count(),
-            'closed' => Conversation::query()->where('status', 'closed')->count(),
-            'all' => Conversation::query()->count(),
-        ];
+        return app(\App\Services\Messaging\InboxService::class)->counts($this->numberId);
     }
 
     #[Computed]
@@ -191,18 +184,7 @@ class Chat extends Page
             return null;
         }
 
-        $lastInbound = Message::query()
-            ->where('conversation_id', $conversation->id)
-            ->where('direction', 'inbound')
-            ->max('created_at');
-
-        if (! $lastInbound) {
-            return null;
-        }
-
-        $closes = \Illuminate\Support\Carbon::parse($lastInbound)->addDay();
-
-        return $closes->isFuture() ? $closes : null;
+        return app(\App\Services\Messaging\InboxService::class)->windowClosesAt($conversation);
     }
 
     /**
@@ -375,7 +357,7 @@ class Chat extends Page
         $international = \App\Support\Phone::withCountry($this->newChatPhone, $code);
 
         try {
-            $sender = $outbound->resolveSender($company);
+            $sender = $outbound->resolveSender($company, $this->numberId);
             $contact = $outbound->contactFor($company, '+'.$international, trim($this->newChatName) ?: null);
         } catch (\RuntimeException $e) {
             $this->addError('newChatPhone', $e->getMessage());
@@ -665,35 +647,7 @@ class Chat extends Page
             return;
         }
 
-        // Send read receipts to Meta for unread customer messages.
-        $unread = Message::query()
-            ->where('conversation_id', $conversation->id)
-            ->where('direction', 'inbound')
-            ->whereNull('read_at')
-            ->whereNotNull('whatsapp_message_id')
-            ->latest('id')
-            ->limit(20)
-            ->get();
-
-        $phoneNumber = $conversation->whatsappPhoneNumber;
-
-        foreach ($unread as $inbound) {
-            if ($phoneNumber) {
-                try {
-                    app(MarkMessageAsReadService::class)->handle($phoneNumber, $inbound->whatsapp_message_id);
-                } catch (Throwable) {
-                    // A failed read receipt must never block the inbox.
-                }
-            }
-        }
-
-        Message::query()
-            ->where('conversation_id', $conversation->id)
-            ->where('direction', 'inbound')
-            ->whereNull('read_at')
-            ->update(['read_at' => now()]);
-
-        $conversation->forceFill(['unread_count' => 0])->saveQuietly();
+        app(\App\Services\Messaging\InboxService::class)->markRead($conversation);
         unset($this->conversations, $this->counts);
     }
 

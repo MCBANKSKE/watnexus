@@ -163,3 +163,58 @@ Route::prefix('v1')
                     ->name('api.v1.campaigns.recipients');
             });
     });
+
+/*
+|--------------------------------------------------------------------------
+| Mobile app API
+|--------------------------------------------------------------------------
+|
+| Used by the WatNexus Android/iOS app. Users sign in with their dashboard
+| email and password and get a personal Sanctum token. Send
+| `X-Company-Id` to work in another company the user belongs to.
+|
+*/
+
+Route::prefix('mobile/v1')
+    ->name('api.mobile.')
+    ->group(function () {
+        Route::post('auth/login', [\App\Http\Controllers\Api\Mobile\AuthController::class, 'login'])
+            ->middleware('throttle:mobile-login')
+            ->name('login');
+
+        Route::middleware(['auth:sanctum', 'mobile.company', 'throttle:mobile'])->group(function () {
+            Route::get('me', [\App\Http\Controllers\Api\Mobile\AuthController::class, 'me'])->name('me');
+            Route::post('auth/logout', [\App\Http\Controllers\Api\Mobile\AuthController::class, 'logout'])->name('logout');
+
+            Route::controller(\App\Http\Controllers\Api\Mobile\InboxController::class)->group(function () {
+                Route::get('numbers', 'numbers')->name('numbers');
+                Route::get('templates', 'templates')->name('templates');
+                Route::get('conversations', 'index')->name('conversations.index');
+                Route::post('conversations', 'start')->name('conversations.start');
+                Route::get('conversations/{conversation}', 'show')->name('conversations.show');
+                Route::patch('conversations/{conversation}', 'update')->name('conversations.update');
+                Route::get('conversations/{conversation}/messages', 'messages')->name('conversations.messages');
+                Route::post('conversations/{conversation}/messages', 'reply')->name('conversations.reply');
+                Route::post('conversations/{conversation}/template', 'sendTemplate')->name('conversations.template');
+                Route::post('conversations/{conversation}/read', 'read')->name('conversations.read');
+            });
+
+            Route::controller(\App\Http\Controllers\Api\Mobile\ContactController::class)->group(function () {
+                Route::get('contacts', 'index')->name('contacts.index');
+                Route::post('contacts', 'store')->name('contacts.store');
+                Route::get('contacts/{contact}', 'show')->name('contacts.show');
+                Route::patch('contacts/{contact}', 'update')->name('contacts.update');
+            });
+
+            Route::middleware('mobile.admin')
+                ->controller(\App\Http\Controllers\Api\Mobile\CampaignController::class)
+                ->group(function () {
+                    Route::get('campaigns', 'index')->name('campaigns.index');
+                    Route::post('campaigns', 'store')->name('campaigns.store');
+                    Route::get('campaign-lists', 'lists')->name('campaigns.lists');
+                    Route::get('campaigns/{campaign}', 'show')->name('campaigns.show');
+                    Route::get('campaigns/{campaign}/recipients', 'recipients')->name('campaigns.recipients');
+                    Route::post('campaigns/{campaign}/send', 'send')->name('campaigns.send');
+                });
+        });
+    });
