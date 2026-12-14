@@ -63,7 +63,7 @@ class WatNexusApi(private val session: Session) {
 
     // ---------------------------------------------------------------- auth
 
-    suspend fun login(server: String, email: String, password: String, device: String): Profile =
+    suspend fun login(email: String, password: String, device: String): Profile =
         call(
             HttpMethod.Post, "auth/login", Profile.serializer(),
             body = buildJsonObject {
@@ -71,7 +71,6 @@ class WatNexusApi(private val session: Session) {
                 put("password", password)
                 put("device_name", device)
             },
-            server = server,
             authenticated = false,
         )
 
@@ -232,10 +231,9 @@ class WatNexusApi(private val session: Session) {
         body: JsonObject? = null,
         form: MultiPartFormDataContent? = null,
         query: Map<String, Any?> = emptyMap(),
-        server: String = session.server,
         authenticated: Boolean = true,
     ): T {
-        val url = server.trim().trimEnd('/') + "/api/mobile/v1/" + path
+        val url = session.server + "/api/mobile/v1/" + path
 
         val response = try {
             http.request(url) {
@@ -265,7 +263,7 @@ class WatNexusApi(private val session: Session) {
 
         if (payload == null) {
             throw ApiException(
-                if (status == 404) "This server doesn't have the WatNexus app API. Check the server address." else "Something went wrong (error $status). Try again.",
+                if (status == 404) "The WatNexus service is unavailable right now. Try again shortly." else "Something went wrong (error $status). Try again.",
                 status,
             )
         }

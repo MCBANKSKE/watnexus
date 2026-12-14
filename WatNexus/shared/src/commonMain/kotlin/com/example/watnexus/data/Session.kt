@@ -5,15 +5,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.russhwolf.settings.Settings
 
-const val DEFAULT_SERVER = "https://wat-nexus.com"
+/** The app always talks to the hosted WatNexus; there is no server picker. */
+const val SERVER = "https://wat-nexus.com"
 
 /**
  * Who is signed in, kept on the device between launches. The token is a
  * personal access token for this device only; signing out revokes it.
  */
 class Session(private val settings: Settings = Settings()) {
-    var server by mutableStateOf(settings.getString(KEY_SERVER, DEFAULT_SERVER))
-        private set
+    val server: String = SERVER
 
     var token by mutableStateOf(settings.getStringOrNull(KEY_TOKEN))
         private set
@@ -27,12 +27,15 @@ class Session(private val settings: Settings = Settings()) {
 
     val signedIn: Boolean get() = token != null
 
-    fun signIn(server: String, profile: Profile) {
-        this.server = server
+    init {
+        // Older builds let people pick a server; that choice is no longer used.
+        settings.remove(KEY_SERVER)
+    }
+
+    fun signIn(profile: Profile) {
         this.token = profile.token
         this.companyId = profile.company.id
         this.profile = profile
-        settings.putString(KEY_SERVER, server)
         profile.token?.let { settings.putString(KEY_TOKEN, it) }
         settings.putLong(KEY_COMPANY, profile.company.id)
     }
