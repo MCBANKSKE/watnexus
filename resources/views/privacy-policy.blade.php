@@ -8,7 +8,7 @@
         <div class="wrap">
             <span class="kicker">Legal</span>
             <h1>Privacy Policy</h1>
-            <p class="meta">Last updated: December 2, 2026</p>
+            <p class="meta">Last updated: December 14, 2026</p>
         </div>
     </section>
 
@@ -37,28 +37,39 @@
                 <li>To comply with legal and regulatory obligations.</li>
             </ul>
 
-            <h2>4. Third-Party Services</h2>
+            <h2>4. The WatNexus Mobile App</h2>
+            <p>The WatNexus app for Android and iOS is a companion to the web dashboard for people who already have a WatNexus account. It connects only to wat-nexus.com, over an encrypted (HTTPS) connection.</p>
+            <ul>
+                <li><strong>Signing in</strong> — your email and password are sent to WatNexus to sign you in and are not stored on the phone. The app stores a sign-in token for that device and your selected company; signing out deletes the token from the phone and revokes it on our servers. We record the device model name with the token so you can recognise the session.</li>
+                <li><strong>Business data</strong> — chats, messages, contacts and campaigns are loaded from your company's WatNexus account and shown in the app. They are the same data described in section 2 and are not kept on the phone beyond a temporary in-memory cache while the app is open.</li>
+                <li><strong>Photos, videos, files and camera</strong> — the app reads a photo, video or document only when you choose one to send, and uses the camera only when you take a photo to send. The file is uploaded to WatNexus and delivered to the customer through the WhatsApp Business API. The app does not scan or upload anything else from your device.</li>
+                <li><strong>What the app does not do</strong> — no advertising, no analytics or tracking SDKs, no location, no access to your phone's contacts, SMS or call log, and no data is sold or shared for advertising.</li>
+                <li><strong>Backups</strong> — the sign-in token is excluded from Android cloud backups and device transfers, so you sign in again on a new phone.</li>
+                <li><strong>Deleting data</strong> — uninstalling the app removes everything it stored on the phone. To delete your account and its data, follow our <a href="{{ route('data-deletion') }}">data deletion instructions</a>.</li>
+            </ul>
+
+            <h2>5. Third-Party Services</h2>
             <p>Our platform integrates with <strong>Meta's WhatsApp Business API</strong>. Message content, recipient phone numbers, and related data are processed by Meta in accordance with Meta's own policies. We also use Google for sign-in (Socialite) where applicable.</p>
 
-            <h2>5. Data Security</h2>
+            <h2>6. Data Security</h2>
             <p>We apply industry-standard security measures, including encrypted WhatsApp credentials at rest, HMAC-verified webhooks, API key authentication with optional IP whitelisting, and complete company-level data isolation between tenants. However, no method of transmission over the internet is 100% secure.</p>
 
-            <h2>6. Data Sharing</h2>
+            <h2>7. Data Sharing</h2>
             <p>We do not sell your personal information. We share data only with Meta (as required to deliver WhatsApp messages), with service providers that help us operate the platform, or when required by law.</p>
 
-            <h2>7. Data Retention</h2>
+            <h2>8. Data Retention</h2>
             <p>We retain your information for as long as your account is active or as needed to provide services, comply with legal obligations, resolve disputes, and enforce our agreements.</p>
 
-            <h2>8. Your Rights</h2>
+            <h2>9. Your Rights</h2>
             <p>Depending on your jurisdiction, you may have the right to access, correct, export, or delete your personal data. See our <a href="{{ route('data-deletion') }}">Data Deletion instructions</a> or contact us at the address below to exercise these rights.</p>
 
-            <h2>9. Cookies</h2>
+            <h2>10. Cookies</h2>
             <p>We use cookies and similar technologies to keep you signed in, remember your preferences (such as theme), and understand how the platform is used.</p>
 
-            <h2>10. Changes to This Policy</h2>
+            <h2>11. Changes to This Policy</h2>
             <p>We may update this Privacy Policy from time to time. We will notify you of significant changes by email or through the platform.</p>
 
-            <h2>11. Contact Us</h2>
+            <h2>12. Contact Us</h2>
             <p>If you have questions about this Privacy Policy, please contact us at <a href="mailto:mcbankske@gmail.com">mcbankske@gmail.com</a>.</p>
         </article>
     </div>

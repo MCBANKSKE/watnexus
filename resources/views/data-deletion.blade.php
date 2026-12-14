@@ -25,6 +25,8 @@
             <p>If you are the only member of your company, this immediately and permanently deletes your account, your company and all of its data: WhatsApp connections and access tokens, phone numbers, contacts and contact lists, templates, campaigns, conversations and messages, API keys, webhook settings, delivery records and logs. We also stop receiving webhooks for your WhatsApp Business Account. If colleagues still use the company, only your own login is deleted.</p>
             <p>Your WhatsApp Business Account and phone numbers themselves belong to you at Meta and are not deleted; manage them in <a href="https://business.facebook.com" target="_blank" rel="noopener">Meta Business Suite</a>.</p>
 
+            <p><strong>Using the mobile app?</strong> Account deletion is done in the web dashboard as above, from any browser (including your phone's). Signing out of the app revokes that phone's sign-in token, and uninstalling the app removes everything it stored on the device.</p>
+
             <h2>2. Remove WatNexus from Facebook</h2>
             <p>WatNexus uses Facebook only to connect your WhatsApp Business Account (Meta Embedded Signup). To revoke that access:</p>
             <ol>

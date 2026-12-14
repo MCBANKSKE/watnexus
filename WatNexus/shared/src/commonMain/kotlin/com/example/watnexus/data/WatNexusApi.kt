@@ -1,6 +1,7 @@
 package com.example.watnexus.data
 
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
@@ -42,7 +43,11 @@ class ApiException(message: String, val status: Int = 0) : Exception(message)
  * Client for the WatNexus mobile API. Every response is
  * `{ success, message, data, errors? }`.
  */
-class WatNexusApi(private val session: Session) {
+class WatNexusApi(
+    private val session: Session,
+    /** Only for tests and previews; the app uses the platform's default engine. */
+    engine: HttpClientEngine? = null,
+) {
     /** Called when the token is no longer valid (revoked or expired). */
     var onSignedOut: () -> Unit = {}
 
@@ -52,7 +57,9 @@ class WatNexusApi(private val session: Session) {
         coerceInputValues = true
     }
 
-    private val http = HttpClient {
+    private val http = engine?.let { HttpClient(it) { configure() } } ?: HttpClient { configure() }
+
+    private fun io.ktor.client.HttpClientConfig<*>.configure() {
         expectSuccess = false
         install(HttpTimeout) {
             connectTimeoutMillis = 15_000
