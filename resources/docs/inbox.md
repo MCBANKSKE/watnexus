@@ -4,11 +4,16 @@ When customers reply to a campaign, an OTP or any message, their messages appear
 
 ## Using the chat
 
-- The left column lists conversations with unread counts. Filter between open and closed.
+- The left column lists conversations with unread counts. Filter between open, unread, pending and closed.
+- **More than one WhatsApp number?** Chats from every number appear together under **All numbers**, each tagged with the number it came in on. Tap a number above the list to see only its chats; the badge shows how many chats on that number are unread. Replies always go out from the number the customer wrote to.
 - Click a conversation to see the full history: messages you sent (with delivery ticks), campaign messages and customer replies. Opening it marks the messages as read.
 - Type in the box and press send to reply with free text.
 - Use the template picker to send an approved template (templates **without** variables).
 - **Close** a conversation when it's handled; it reopens automatically when the customer writes again.
+
+## On your phone
+
+Install the **WatNexus app** (Android and iPhone) and sign in with the same email and password. You get the same inbox (all numbers together or one number at a time), replies and templates, contacts, and — for admins — campaigns. Every reply from the app is credited to you, just like on the web.
 
 ## Start a new chat
 
