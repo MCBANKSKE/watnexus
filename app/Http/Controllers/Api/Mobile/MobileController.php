@@ -135,6 +135,8 @@ abstract class MobileController extends Controller
     public static function message(Message $message): array
     {
         $outbound = $message->direction === 'outbound';
+        $hasMedia = in_array($message->type, \App\Services\Messaging\MessageMediaService::MEDIA_TYPES, true)
+            && app(\App\Services\Messaging\MessageMediaService::class)->hasMedia($message);
 
         return [
             'id' => $message->id,
@@ -143,7 +145,10 @@ abstract class MobileController extends Controller
             'body' => $message->body,
             'status' => $message->status,
             'media_filename' => $message->media_filename,
-            'has_media' => in_array($message->type, ['image', 'video', 'audio', 'document', 'sticker'], true),
+            'has_media' => $hasMedia,
+            // Short-lived link the app can open or download without its token.
+            'media_url' => $hasMedia ? \Illuminate\Support\Facades\URL::temporarySignedRoute('api.mobile.media', now()->addHours(6), ['message' => $message->id]) : null,
+            'mime_type' => $hasMedia ? ($message->media_type ?: ($message->metadata['mime_type'] ?? null)) : null,
             'template' => $message->type === 'template' ? $message->messageTemplate?->name : null,
             'error' => $message->status === 'failed' ? ($message->error_message ?: 'Not delivered') : null,
             'sent_by' => $outbound ? $message->sentBy() : null,

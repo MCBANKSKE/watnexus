@@ -182,6 +182,11 @@ Route::prefix('mobile/v1')
             ->middleware('throttle:mobile-login')
             ->name('login');
 
+        // Signed, expiring links (see `media_url`), so no token is needed.
+        Route::get('media/{message}', [\App\Http\Controllers\Api\Mobile\InboxController::class, 'media'])
+            ->middleware(['signed', 'throttle:mobile'])
+            ->name('media');
+
         Route::middleware(['auth:sanctum', 'mobile.company', 'throttle:mobile'])->group(function () {
             Route::get('me', [\App\Http\Controllers\Api\Mobile\AuthController::class, 'me'])->name('me');
             Route::post('auth/logout', [\App\Http\Controllers\Api\Mobile\AuthController::class, 'logout'])->name('logout');
@@ -196,6 +201,7 @@ Route::prefix('mobile/v1')
                 Route::get('conversations/{conversation}/messages', 'messages')->name('conversations.messages');
                 Route::post('conversations/{conversation}/messages', 'reply')->name('conversations.reply');
                 Route::post('conversations/{conversation}/template', 'sendTemplate')->name('conversations.template');
+                Route::post('conversations/{conversation}/media', 'sendMedia')->name('conversations.media');
                 Route::post('conversations/{conversation}/read', 'read')->name('conversations.read');
             });
 

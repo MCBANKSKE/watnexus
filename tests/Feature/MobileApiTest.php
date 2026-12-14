@@ -17,7 +17,9 @@ use App\Models\WhatsAppPhoneNumber;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -38,7 +40,8 @@ class MobileApiTest extends TestCase
         parent::setUp();
 
         Queue::fake();
-        Http::fake();
+        // WhatsApp media uploads answer with an id; everything else is empty.
+        Http::fake(['*/media' => Http::response(['id' => 'uploaded-1']), '*' => Http::response()]);
 
         $this->company = Company::create(['name' => 'Acme', 'status' => 'active']);
         $this->admin = User::factory()->create(['email' => 'owner@acme.test', 'password' => bcrypt('secret-pass')]);
@@ -268,6 +271,51 @@ class MobileApiTest extends TestCase
         $this->getJson("/api/mobile/v1/campaigns/{$campaign['id']}", $headers)
             ->assertOk()
             ->assertJsonPath('data.template_body', 'Big sale today!');
+    }
+
+    public function test_photos_documents_and_voice_notes_can_be_sent_and_opened(): void
+    {
+        Storage::fake('local');
+        config()->set('services.whatsapp.api_url', 'https://graph.example.test');
+        config()->set('services.whatsapp.graph_version', 'v1.0');
+
+        $conversation = $this->chat($this->support, 'Otieno', '254711000002');
+        $headers = $this->token();
+
+        $photo = $this->post("/api/mobile/v1/conversations/{$conversation->id}/media", [
+            'file' => UploadedFile::fake()->image('menu.jpg', 600, 400),
+            'caption' => 'Our menu',
+        ], $headers)
+            ->assertCreated()
+            ->assertJsonPath('data.0.type', 'image')
+            ->assertJsonPath('data.0.body', 'Our menu')
+            ->assertJsonPath('data.0.has_media', true)
+            ->assertJsonPath('data.0.mime_type', 'image/jpeg')
+            ->json('data.0');
+
+        $this->assertDatabaseHas('messages', ['id' => $photo['id'], 'whatsapp_phone_number_id' => $this->support->id, 'sender_id' => $this->admin->id]);
+
+        // The signed link opens without a token; a tampered one does not.
+        $this->get($photo['media_url'])->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->get(str_replace('signature=', 'signature=x', $photo['media_url']))->assertForbidden();
+        $this->get("/api/mobile/v1/media/{$photo['id']}")->assertForbidden();
+
+        // Voice notes can't have captions: the text is sent on its own.
+        $voice = $this->post("/api/mobile/v1/conversations/{$conversation->id}/media", [
+            'file' => UploadedFile::fake()->create('note.ogg', 40, 'audio/ogg'),
+            'caption' => 'Listen to this',
+        ], $headers)->assertCreated()->json('data');
+
+        $this->assertSame(['audio', 'text'], array_column($voice, 'type'));
+
+        // History shows the media with a link.
+        $items = $this->getJson("/api/mobile/v1/conversations/{$conversation->id}/messages", $headers)->json('data.items');
+        $this->assertNotNull(collect($items)->firstWhere('type', 'image')['media_url']);
+
+        // Outside the 24-hour window files are refused.
+        Message::withoutGlobalScopes()->where('direction', 'inbound')->update(['created_at' => now()->subDays(2)]);
+        $this->post("/api/mobile/v1/conversations/{$conversation->id}/media", ['file' => UploadedFile::fake()->image('late.jpg')], $headers)
+            ->assertStatus(422);
     }
 
     public function test_web_inbox_can_filter_by_number(): void

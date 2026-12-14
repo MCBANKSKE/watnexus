@@ -124,6 +124,54 @@ class InboxController extends MobileController
     }
 
     /**
+     * Send a photo, video, voice note or document with an optional caption.
+     */
+    public function sendMedia(Request $request, Conversation $conversation)
+    {
+        $data = $request->validate([
+            'file' => ['required', 'file', 'max:16384'],
+            'caption' => ['nullable', 'string', 'max:1024'],
+        ], [], ['file' => 'file']);
+
+        return $this->attempt(
+            fn () => collect($this->inbox->sendMedia($conversation, $data['file'], $data['caption'] ?? null, $request->user()->id))
+                ->map(fn (Message $m) => static::message($m->load('sender:id,name')))
+                ->values(),
+            'File queued.'
+        );
+    }
+
+    /**
+     * Stream an attachment. Reached through the signed link in each
+     * message (`media_url`), so images and players need no token.
+     */
+    public function media(Request $request, int $message, \App\Services\Messaging\MessageMediaService $media)
+    {
+        $record = Message::withoutGlobalScopes()->findOrFail($message);
+
+        if (! $media->hasMedia($record)) {
+            abort(404);
+        }
+
+        try {
+            $path = $media->localPath($record);
+        } catch (\Throwable $e) {
+            return ApiResponse::error('This file is no longer available on WhatsApp.', 410);
+        }
+
+        if (! $path) {
+            return $record->media_url ? redirect()->away($record->media_url) : abort(404);
+        }
+
+        return \Illuminate\Support\Facades\Storage::disk(\App\Services\Messaging\MessageMediaService::DISK)->response($path, $media->filename($record), [
+            'Content-Type' => $media->mimeType($record) ?: 'application/octet-stream',
+            'Cache-Control' => 'private, max-age=86400',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ], $request->boolean('download') ? 'attachment' : 'inline');
+    }
+
+    /**
      * Send an approved template (opens or restarts a chat).
      */
     public function sendTemplate(Request $request, Conversation $conversation)

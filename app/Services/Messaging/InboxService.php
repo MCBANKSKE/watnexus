@@ -232,6 +232,39 @@ class InboxService
     }
 
     /**
+     * Send a photo, video, voice note or document (inside the 24-hour
+     * window). Audio and stickers can't carry a caption on WhatsApp, so the
+     * caption then goes out as its own text message.
+     *
+     * @return list<Message>
+     *
+     * @throws RuntimeException with a message safe to show the user
+     */
+    public function sendMedia(Conversation $conversation, \Illuminate\Http\UploadedFile $file, ?string $caption, ?int $userId): array
+    {
+        $caption = trim((string) $caption);
+
+        if (! $this->windowClosesAt($conversation)) {
+            throw new RuntimeException('Files can only be sent within 24 hours of the customer\'s last message. Send an approved template first.');
+        }
+
+        $sender = $conversation->whatsappPhoneNumber;
+
+        if (! $sender || $sender->status !== 'connected') {
+            throw new RuntimeException('This conversation\'s WhatsApp number is not connected.');
+        }
+
+        $attributes = app(MessageMediaService::class)->prepareOutbound($sender, $file, $caption !== '' ? $caption : null);
+        $sent = [$this->queue($conversation, $attributes, $userId)];
+
+        if ($caption !== '' && $attributes['body'] === null) {
+            $sent[] = $this->queue($conversation, ['type' => 'text', 'body' => $caption], $userId);
+        }
+
+        return $sent;
+    }
+
+    /**
      * Queue an outbound message on the conversation's own number.
      */
     public function queue(Conversation $conversation, array $attributes, ?int $userId): Message

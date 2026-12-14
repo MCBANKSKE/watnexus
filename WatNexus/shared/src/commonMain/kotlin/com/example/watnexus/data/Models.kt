@@ -106,6 +106,9 @@ data class Message(
     val status: String? = null,
     @SerialName("media_filename") val mediaFilename: String? = null,
     @SerialName("has_media") val hasMedia: Boolean = false,
+    /** Signed, expiring link to the file (no token needed). */
+    @SerialName("media_url") val mediaUrl: String? = null,
+    @SerialName("mime_type") val mimeType: String? = null,
     val template: String? = null,
     val error: String? = null,
     @SerialName("sent_by") val sentBy: SentBy? = null,

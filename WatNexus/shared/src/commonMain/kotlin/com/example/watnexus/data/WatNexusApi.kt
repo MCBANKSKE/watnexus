@@ -2,12 +2,17 @@ package com.example.watnexus.data
 
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
@@ -26,6 +31,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+
+/** A file picked on the phone, ready to upload. */
+class Upload(val name: String, val mimeType: String, val bytes: ByteArray)
 
 /** A failure with a message that can be shown to the user as is. */
 class ApiException(message: String, val status: Int = 0) : Exception(message)
@@ -48,7 +56,8 @@ class WatNexusApi(private val session: Session) {
         expectSuccess = false
         install(HttpTimeout) {
             connectTimeoutMillis = 15_000
-            requestTimeoutMillis = 30_000
+            // Long enough to upload or download a 16 MB video on a slow line.
+            requestTimeoutMillis = 180_000
         }
     }
 
@@ -111,6 +120,39 @@ class WatNexusApi(private val session: Session) {
                 putJsonArray("variables") { variables.forEach { add(JsonPrimitive(it)) } }
             },
         )
+
+    /** Send a photo, video, voice note or document; returns the queued message(s). */
+    suspend fun sendMedia(id: Long, file: Upload, caption: String): List<Message> =
+        call(
+            HttpMethod.Post, "conversations/$id/media", ListSerializer(Message.serializer()),
+            form = MultiPartFormDataContent(
+                formData {
+                    if (caption.isNotBlank()) append("caption", caption.trim())
+                    append(
+                        "file",
+                        file.bytes,
+                        Headers.build {
+                            append(HttpHeaders.ContentType, file.mimeType)
+                            append(HttpHeaders.ContentDisposition, "filename=\"${file.name.replace("\"", "")}\"")
+                        },
+                    )
+                },
+            ),
+        )
+
+    /** Download an attachment from its signed `media_url`. */
+    suspend fun download(url: String): ByteArray {
+        val response = try {
+            http.get(url)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            throw ApiException("Can't download the file. Check your internet connection.")
+        }
+        if (response.status.value == 410) throw ApiException("This file is no longer available on WhatsApp.", 410)
+        if (response.status.value >= 400) throw ApiException("Can't open the file (error ${response.status.value}).", response.status.value)
+        return response.bodyAsBytes()
+    }
 
     suspend fun templates(): List<Template> =
         call(HttpMethod.Get, "templates", ListSerializer(Template.serializer()))
@@ -188,6 +230,7 @@ class WatNexusApi(private val session: Session) {
         path: String,
         serializer: KSerializer<T>,
         body: JsonObject? = null,
+        form: MultiPartFormDataContent? = null,
         query: Map<String, Any?> = emptyMap(),
         server: String = session.server,
         authenticated: Boolean = true,
@@ -204,6 +247,7 @@ class WatNexusApi(private val session: Session) {
                 }
                 query.forEach { (key, value) -> if (value != null) parameter(key, value) }
                 if (body != null) setBody(TextContent(body.toString(), ContentType.Application.Json))
+                if (form != null) setBody(form)
             }
         } catch (e: CancellationException) {
             throw e

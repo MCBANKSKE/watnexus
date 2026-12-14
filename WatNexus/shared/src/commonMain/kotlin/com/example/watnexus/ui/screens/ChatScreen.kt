@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -66,6 +67,10 @@ import com.example.watnexus.data.Message
 import com.example.watnexus.data.Template
 import com.example.watnexus.data.WatNexusApi
 import com.example.watnexus.ui.AppIcons
+import com.example.watnexus.ui.AttachButton
+import com.example.watnexus.ui.MessageMedia
+import com.example.watnexus.ui.SendFileDialog
+import io.github.vinceglb.filekit.PlatformFile
 import com.example.watnexus.ui.Avatar
 import com.example.watnexus.ui.Brand
 import com.example.watnexus.ui.Bubble
@@ -88,6 +93,7 @@ fun ChatScreen(api: WatNexusApi, id: Long, navigator: Navigator) {
     var error by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     var templates by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<PlatformFile?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -234,7 +240,7 @@ fun ChatScreen(api: WatNexusApi, id: Long, navigator: Navigator) {
                             }
                         }
                         items(rows, key = { it.first }) { (_, day, message) ->
-                            if (message == null) DayHeader(day) else MessageBubble(message)
+                            if (message == null) DayHeader(day) else MessageBubble(api, message)
                         }
                     }
                 }
@@ -263,9 +269,22 @@ fun ChatScreen(api: WatNexusApi, id: Long, navigator: Navigator) {
                         }
                     },
                     onTemplate = { templates = true },
+                    onFile = { picked = it },
                 )
             }
         }
+    }
+
+    picked?.let { file ->
+        SendFileDialog(
+            file = file,
+            onDismiss = { picked = null },
+            onSend = { upload, caption ->
+                val sent = api.sendMedia(id, upload, caption)
+                messages = messages + sent
+                picked = null
+            },
+        )
     }
 
     if (templates) {
@@ -294,7 +313,7 @@ private fun DayHeader(day: String) {
 }
 
 @Composable
-private fun MessageBubble(message: Message) {
+private fun MessageBubble(api: WatNexusApi, message: Message) {
     val outbound = message.outbound
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outbound) Arrangement.End else Arrangement.Start) {
@@ -320,18 +339,16 @@ private fun MessageBubble(message: Message) {
                 if (message.template != null) {
                     Text("📄 Template · ${message.template}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Format.mediaLabel(message.type)?.let { label ->
-                    Text(
-                        label + (message.mediaFilename?.let { " · $it" } ?: ""),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontStyle = FontStyle.Italic,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                if (message.hasMedia) {
+                    MessageMedia(api, message)
+                    Spacer(Modifier.height(4.dp))
+                } else if (message.type == "location") {
+                    Text("📍 Location", style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val body = message.body
                 if (!body.isNullOrBlank()) {
                     Text(body, style = MaterialTheme.typography.bodyMedium)
-                } else if (Format.mediaLabel(message.type) == null && message.template == null) {
+                } else if (!message.hasMedia && Format.mediaLabel(message.type) == null && message.template == null) {
                     Text("Unsupported message", style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
@@ -386,6 +403,7 @@ private fun Composer(
     sending: Boolean,
     onSend: () -> Unit,
     onTemplate: () -> Unit,
+    onFile: (PlatformFile) -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
         Column {
@@ -401,6 +419,7 @@ private fun Composer(
                     )
                 }
                 Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(8.dp)) {
+                    AttachButton(enabled = !sending, onPicked = onFile)
                     IconButton(onClick = onTemplate) { Icon(AppIcons.Template, contentDescription = "Send a template") }
                     TextField(
                         value = text,

@@ -14,6 +14,11 @@ The WatNexus app for Android and iPhone, built with Kotlin Multiplatform and Com
   - An approved template at any time, with variables such as `{{contact.first_name}}`.
   - Mark a chat open, pending or closed.
   - Every reply is credited to the signed-in user.
+- **Media**:
+  - Photos and stickers show inline; tap for full screen, or open and save them.
+  - Videos, voice notes and documents open in the phone's own player or viewer.
+  - Send a photo or video from the gallery, a picture from the camera, or any document, with an optional caption.
+  - Photos (including iPhone HEIC) are converted to JPEG and resized before upload, so they fit WhatsApp's limits. Files can be up to 16 MB.
 - **Contacts**:
   - Search, add, open the contact's chats, and opt them out or back in.
   - Start a chat from any number you own.
@@ -59,6 +64,8 @@ All requests send `Authorization: Bearer <token>`. Add `X-Company-Id` to work in
 | POST | `conversations` | open a chat (`contact_id`, or `phone`; optional `number_id`) |
 | GET/PATCH | `conversations/{id}` | chat details and the reply window; change status |
 | GET/POST | `conversations/{id}/messages` | messages (`before=` for older ones); send a text reply |
+| POST | `conversations/{id}/media` | send a file (multipart `file`, optional `caption`) |
+| GET | `media/{message}` | the file itself, through the signed `media_url` on each message (no token) |
 | POST | `conversations/{id}/template` | send a template (`template_id`, `variables[]`) |
 | POST | `conversations/{id}/read` | mark as read (blue ticks) |
 | GET | `templates` | approved templates |
