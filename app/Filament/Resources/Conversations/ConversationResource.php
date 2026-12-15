@@ -22,11 +22,11 @@ class ConversationResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChatBubbleLeftRight;
 
-    protected static ?string $navigationLabel = 'Conversations';
+    protected static ?string $navigationLabel = 'Conversation history';
 
     protected static string|UnitEnum|null $navigationGroup = 'Messaging';
 
-    protected static ?int $navigationSort = 21;
+    protected static ?int $navigationSort = 22;
 
     public static function form(Schema $schema): Schema
     {

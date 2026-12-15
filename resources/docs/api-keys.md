@@ -1,6 +1,6 @@
 # API keys
 
-Your systems authenticate to WatNexus with an API key. Manage keys at **Developers → API Keys**.
+Your systems authenticate to WatNexus with an API key. Manage keys at **Settings → API Keys**.
 
 ## Create a key
 

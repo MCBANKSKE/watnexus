@@ -66,21 +66,49 @@ class CoexistenceSyncService
         return self::isCoexistence($number) && ($ends === null || $ends->isFuture());
     }
 
-    /** Call right after a QR (coexistence) signup: contacts first, then history. */
+    /**
+     * Call right after a QR (coexistence) signup: contacts first, then history.
+     * Meta often refuses the very first try while it finishes setting the
+     * number up, so anything refused is retried in the background.
+     */
     public function startAfterOnboarding(WhatsAppPhoneNumber $number): array
     {
         $this->updateState($number, ['onboarded_at' => now()->toIso8601String()]);
 
-        $warnings = [];
+        if ($this->requestPending($number) === []) {
+            return [];
+        }
+
+        \App\Jobs\RequestCoexistenceSyncJob::dispatch($number->id)->delay(now()->addMinute());
+
+        return ['WhatsApp was not ready to share this number\'s chats and contacts yet. WatNexus will keep asking automatically over the next hour; approve sharing chat history in the WhatsApp Business app if it asks.'];
+    }
+
+    /**
+     * Request every sync that hasn't been accepted yet.
+     *
+     * @return array<int, string> errors, empty when all were accepted
+     */
+    public function requestPending(WhatsAppPhoneNumber $number): array
+    {
+        $errors = [];
+
         foreach (array_keys(self::TYPES) as $type) {
+            $status = self::state($number->fresh() ?? $number)[$type]['status'] ?? null;
+
+            // Meta only accepts each sync once; don't ask again once it's under way.
+            if (in_array($status, ['requested', 'importing', 'completed', 'declined'], true)) {
+                continue;
+            }
+
             try {
                 $this->request($number, $type);
             } catch (RuntimeException $e) {
-                $warnings[] = $e->getMessage();
+                $errors[] = $e->getMessage();
             }
         }
 
-        return $warnings;
+        return $errors;
     }
 
     /** Ask Meta to start one sync ("contacts" or "history"). */
@@ -96,7 +124,25 @@ class CoexistenceSyncService
 
         if (! $response->successful()) {
             $error = $response->json('error.error_user_msg') ?? $response->json('error.message') ?? 'HTTP '.$response->status();
-            $this->updateState($number, [$type => ['status' => 'failed', 'error' => $error, 'requested_at' => now()->toIso8601String()]]);
+            $details = $response->json('error.error_data.details');
+            if (is_string($details) && $details !== '' && ! str_contains($error, $details)) {
+                $error .= ' ('.$details.')';
+            }
+
+            // Keep Meta's full answer (codes and trace id) for support.
+            Log::warning('WhatsApp refused a coexistence sync request', [
+                'number' => $number->id,
+                'sync_type' => $syncType,
+                'status' => $response->status(),
+                'error' => $response->json('error') ?? $response->body(),
+            ]);
+
+            $this->updateState($number, [$type => [
+                'status' => 'failed',
+                'error' => $error,
+                'requested_at' => now()->toIso8601String(),
+                'attempts' => (int) (self::state($number)[$type]['attempts'] ?? 0) + 1,
+            ]]);
 
             throw new RuntimeException("Could not request {$type} from WhatsApp: {$error}");
         }

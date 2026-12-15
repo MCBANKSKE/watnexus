@@ -4,7 +4,7 @@ Webhooks push events to **your** server as they happen, so you don't need to pol
 
 ## Set up
 
-1. Go to **Developers → API Keys → Webhook settings**.
+1. Go to **Settings → API Keys → Webhook settings**.
 2. Enter your **Webhook URL** (HTTPS, publicly reachable), e.g. `https://example.com/whatsapp/webhook`.
 3. Keep the generated **Signing secret** (or set your own) and save.
 

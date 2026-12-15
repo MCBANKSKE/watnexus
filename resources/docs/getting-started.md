@@ -40,9 +40,11 @@ After verification you land on the **Dashboard** with a *Getting started* checkl
 
 | Section | Pages |
 |---|---|
-| WhatsApp Connection | **Connect WhatsApp**, **WhatsApp Accounts**, **Phone Numbers** |
-| Messaging | **Chat** (inbox), **Contacts**, **Contact Lists**, **Conversations**, **Message Templates**, **Bulk Campaigns** |
-| Developers | **API Keys** (plus webhook settings) |
+| (top) | **Dashboard**, **Chat** (the inbox) |
+| Customers | **Contacts**, **Contact Lists** |
+| Messaging | **Bulk Campaigns**, **Message Templates**, **Conversation history** |
+| WhatsApp | **Connect WhatsApp**, **Phone Numbers**, **Business Profile**, **WhatsApp Accounts** |
+| Settings | **Team**, **Plan & billing**, **API Keys** (plus webhook settings) |
 
 ## Signing in later
 

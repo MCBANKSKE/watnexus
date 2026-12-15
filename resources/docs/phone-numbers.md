@@ -40,7 +40,7 @@ The **messaging tier** is how many *new* customers you can start conversations w
 
 ## Business profile (photo, about, website)
 
-Open **WhatsApp Connection → Business Profile** to change what customers see when they tap your business name in WhatsApp:
+Open **WhatsApp → Business Profile** to change what customers see when they tap your business name in WhatsApp:
 
 | Field | Notes |
 |---|---|

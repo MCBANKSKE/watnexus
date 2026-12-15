@@ -7,7 +7,6 @@ use App\Services\WhatsApp\Coexistence\CoexistenceSyncService;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Notifications\Notification;
-use RuntimeException;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
@@ -109,18 +108,14 @@ class WhatsAppPhoneNumbersTable
                     ->modalDescription(fn (WhatsAppPhoneNumber $record) => self::importDescription($record))
                     ->modalSubmitActionLabel('Request import')
                     ->action(function (WhatsAppPhoneNumber $record) {
-                        $errors = [];
-                        foreach (array_keys(CoexistenceSyncService::TYPES) as $type) {
-                            try {
-                                app(CoexistenceSyncService::class)->request($record, $type);
-                            } catch (RuntimeException $e) {
-                                $errors[] = $e->getMessage();
-                            }
-                        }
+                        $errors = app(CoexistenceSyncService::class)->requestPending($record);
+                        $ends = CoexistenceSyncService::windowEndsAt($record);
 
                         $errors
-                            ? Notification::make()->title('WhatsApp did not accept the import')
-                                ->body(implode(' ', $errors).' Meta only allows this within 24 hours of connecting. To try again, disconnect the number in the WhatsApp Business app (Settings → Account → Business Platform) and connect it again with the QR option.')
+                            ? Notification::make()->title('WhatsApp did not accept the import yet')
+                                ->body(implode(' ', $errors).' This often happens in the first minutes after connecting. Try again shortly'
+                                    .($ends ? ' (possible until '.$ends->timezone(config('app.timezone'))->format('j M, H:i').')' : '').'. '
+                                    .'If it keeps failing after that, disconnect the number in the WhatsApp Business app (Settings → Account → Business Platform) and connect it again with the QR option.')
                                 ->danger()->persistent()->send()
                             : Notification::make()->title('Import requested')
                                 ->body('Open the WhatsApp Business app on the phone and approve sharing chat history if asked. Chats and contacts appear here over the next minutes (large histories can take a few hours).')

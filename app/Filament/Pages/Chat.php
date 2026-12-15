@@ -39,11 +39,10 @@ class Chat extends Page
 
     protected static ?string $title = 'Chat';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Messaging';
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-chat-bubble-left-right';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 2;
 
     #[Locked]
     public ?int $selectedConversationId = null;

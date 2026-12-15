@@ -138,13 +138,20 @@ class AdminPanelProvider extends PanelProvider
                     ->icon('heroicon-o-user-circle')
                     ->url(fn () => \App\Filament\Pages\AccountSettings::getUrl()),
             ])
+            // Daily work first (Dashboard, Chat), then people, sending, setup and settings.
+            ->navigationGroups([
+                \Filament\Navigation\NavigationGroup::make('Customers'),
+                \Filament\Navigation\NavigationGroup::make('Messaging'),
+                \Filament\Navigation\NavigationGroup::make('WhatsApp'),
+                \Filament\Navigation\NavigationGroup::make('Settings')->collapsed(),
+            ])
             ->navigationItems([
                 \Filament\Navigation\NavigationItem::make('Connect WhatsApp')
                     ->url(fn () => route('whatsapp.connect'))
                     ->visible(fn () => (bool) auth()->user()?->canManageCompany())
                     ->icon('heroicon-o-link')
-                    ->group('WhatsApp Connection')
-                    ->sort(5),
+                    ->group('WhatsApp')
+                    ->sort(30),
             ])
             ->widgets([
                 \App\Filament\Widgets\GettingStartedWidget::class,

@@ -557,4 +557,18 @@ class BillingTest extends TestCase
             ->expectsOutputToContain('pay KES 10 via Paybill')
             ->assertSuccessful();
     }
+
+    public function test_sidebar_is_grouped_in_daily_use_order(): void
+    {
+        $html = $this->actingAs($this->user)->get('/admin')->assertOk()->getContent();
+        $nav = substr($html, strpos($html, 'fi-sidebar-nav'));
+
+        $this->assertMatchesRegularExpression('/'.implode('.*', array_map(fn ($l) => preg_quote($l, '/'), [
+            '>Dashboard<', '>Chat<',
+            '>Customers<', '>Contacts<', '>Contact Lists<',
+            '>Messaging<', '>Bulk Campaigns<', '>Message Templates<', '>Conversation history<',
+            '>WhatsApp<', '>Connect WhatsApp<', '>Phone Numbers<', '>Business Profile<', '>WhatsApp Accounts<',
+            '>Settings<', '>Team<', '>Plan &amp; billing<', '>API Keys<',
+        ])).'/s', preg_replace('/>\s+/', '>', preg_replace('/\s+</', '<', $nav)));
+    }
 }

@@ -1,6 +1,6 @@
 # Connect WhatsApp
 
-Open **WhatsApp Connection → Connect WhatsApp** (or click *Connect WhatsApp* on your dashboard checklist). There are three ways to connect.
+Open **WhatsApp → Connect WhatsApp** (or click *Connect WhatsApp* on your dashboard checklist). There are three ways to connect.
 
 ## Option 1 — New WhatsApp number (recommended)
 

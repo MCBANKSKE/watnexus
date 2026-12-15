@@ -28,9 +28,9 @@ class WhatsAppAccountResource extends Resource
 
     protected static ?string $navigationLabel = 'WhatsApp Accounts';
 
-    protected static string|UnitEnum|null $navigationGroup = 'WhatsApp Connection';
+    protected static string|UnitEnum|null $navigationGroup = 'WhatsApp';
 
-    protected static ?int $navigationSort = 10;
+    protected static ?int $navigationSort = 33;
 
     public static function form(Schema $schema): Schema
     {

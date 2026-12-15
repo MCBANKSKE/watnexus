@@ -228,4 +228,45 @@ class CoexistenceSyncTest extends TestCase
             ->assertSee('Imported 1,234 messages')
             ->assertSee('Import from WhatsApp app');
     }
+
+    public function test_refused_sync_after_signup_is_retried_in_the_background(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        Http::fake([
+            'https://graph.example.test/v1.0/pn-1/smb_app_data' => Http::response(['error' => ['message' => '(#135000) Generic user error', 'code' => 135000]], 400),
+        ]);
+
+        $warnings = app(CoexistenceSyncService::class)->startAfterOnboarding($this->number);
+
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString('keep asking automatically', $warnings[0]);
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\RequestCoexistenceSyncJob::class, fn ($job) => $job->numberId === $this->number->id);
+        $this->assertSame('failed', CoexistenceSyncService::state($this->number->fresh())['history']['status']);
+    }
+
+    public function test_retry_job_requests_only_what_was_not_accepted(): void
+    {
+        $this->number->update(['metadata' => ['coexistence' => [
+            'onboarded_at' => now()->subMinutes(5)->toIso8601String(),
+            'contacts' => ['status' => 'requested'],
+            'history' => ['status' => 'failed', 'error' => 'Generic user error'],
+        ]]]);
+        Http::fake(['https://graph.example.test/v1.0/pn-1/smb_app_data' => Http::response(['request_id' => 'r-1'])]);
+
+        (new \App\Jobs\RequestCoexistenceSyncJob($this->number->id))->handle(app(CoexistenceSyncService::class));
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request['sync_type'] === 'history');
+        $this->assertSame('requested', CoexistenceSyncService::state($this->number->fresh())['history']['status']);
+    }
+
+    public function test_retry_job_stops_once_the_24_hour_window_has_passed(): void
+    {
+        $this->number->update(['metadata' => ['coexistence' => ['onboarded_at' => now()->subHours(25)->toIso8601String()]]]);
+        Http::fake();
+
+        (new \App\Jobs\RequestCoexistenceSyncJob($this->number->id))->handle(app(CoexistenceSyncService::class));
+
+        Http::assertNothingSent();
+    }
 }

@@ -15,7 +15,7 @@ Every plan includes bulk campaigns, the shared inbox, the OTP API and webhooks, 
 
 ## Pay with an M-Pesa prompt
 
-1. Open **System → Billing** in your dashboard.
+1. Open **Settings → Plan & billing** in your dashboard.
 2. Enter your Safaricom number, e.g. `0712 345 678`.
 3. Click **Pay** on the plan you want.
 4. Enter your M-Pesa PIN on your phone. The page updates by itself once the payment goes through.

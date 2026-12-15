@@ -26,9 +26,9 @@ class WhatsAppPhoneNumberResource extends Resource
 
     protected static ?string $navigationLabel = 'Phone Numbers';
 
-    protected static string|UnitEnum|null $navigationGroup = 'WhatsApp Connection';
+    protected static string|UnitEnum|null $navigationGroup = 'WhatsApp';
 
-    protected static ?int $navigationSort = 11;
+    protected static ?int $navigationSort = 31;
 
     public static function form(Schema $schema): Schema
     {

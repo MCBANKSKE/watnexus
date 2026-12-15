@@ -2,7 +2,7 @@
 
 ## Add contacts
 
-**Messaging → Contacts → New contact**: pick the customer's **country**, enter their WhatsApp number (local format like `0712 345 678` is fine), then name, email, status and lists.
+**Customers → Contacts → New contact**: pick the customer's **country**, enter their WhatsApp number (local format like `0712 345 678` is fine), then name, email, status and lists.
 
 Customers can be in **any country**. Either choose their country, or type the full number with `+` and the country code (e.g. `+44 7911 123456`, `+1 415 555 0100`) — a number starting with `+` always keeps its own country.
 
@@ -28,7 +28,7 @@ John Otieno,0722000111,
 
 ## Contact lists
 
-**Messaging → Contact Lists** groups contacts for campaigns, e.g. *VIP customers* or *Nairobi branch*.
+**Customers → Contact Lists** groups contacts for campaigns, e.g. *VIP customers* or *Nairobi branch*.
 
 - Create a list, then on its page use **Add contacts** or **Import CSV**.
 - On **Contacts**, select rows and use **Add to list**.

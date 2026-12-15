@@ -40,7 +40,9 @@ class Team extends Page implements HasTable
     protected static ?string $title = 'Team';
 
     // Top level, right under the dashboard and inbox, so inviting is easy to find.
-    protected static ?int $navigationSort = 6;
+    protected static string|UnitEnum|null $navigationGroup = 'Settings';
+
+    protected static ?int $navigationSort = 40;
 
     public static function getNavigationBadge(): ?string
     {
