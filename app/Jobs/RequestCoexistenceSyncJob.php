@@ -43,6 +43,11 @@ class RequestCoexistenceSyncJob implements ShouldQueue
             return;
         }
 
+        // Meta said its 24 hours are over: retrying can't help.
+        if (! CoexistenceSyncService::canRequest($number->fresh())) {
+            return;
+        }
+
         if ($this->attempts() >= $this->tries) {
             Log::warning('Coexistence sync still refused by WhatsApp after retries', ['number' => $number->id, 'errors' => $errors]);
 
