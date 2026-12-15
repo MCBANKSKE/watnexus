@@ -1,6 +1,6 @@
 # Connect WhatsApp
 
-Open **WhatsApp Connection → Connect WhatsApp** (or click *Connect WhatsApp* on your dashboard checklist). There are three ways to connect.
+Open **WhatsApp → Connect WhatsApp** (or click *Connect WhatsApp* on your dashboard checklist). There are three ways to connect.
 
 ## Option 1 — New WhatsApp number (recommended)
 
@@ -40,7 +40,9 @@ Your number stays active in the app. Messages you send from WatNexus also appear
 - **Contacts** – your app contacts are added to Contacts (within your plan's contact limit). Names you've typed in WatNexus are never overwritten.
 - **Replies from your phone** – anything you send from the WhatsApp Business app shows in the Inbox marked *📱 Phone app*, so your team sees the full conversation.
 
-Check progress under **WhatsApp → Phone Numbers** (column *WhatsApp app import*). WhatsApp only lets you import within **24 hours of linking**. If you missed it, or chose not to share history: in the WhatsApp Business app go to **Settings → Account → Business Platform**, disconnect, then link again with the QR code and share your history.
+WatNexus asks for your history and contacts as soon as you link. If they don't appear, press **Sync old chats** at the top of **Chat**, or next to the number under **WhatsApp → Phone Numbers**, and approve sharing on the phone if the app asks. WatNexus also retries by itself for the first hour, because WhatsApp sometimes isn't ready the moment a number is linked.
+
+Check progress under **WhatsApp → Phone Numbers** (column *WhatsApp app import*). WhatsApp only shares old chats within **24 hours of linking**. If you missed it, or chose not to share history: in the WhatsApp Business app go to **Settings → Account → Business Platform**, disconnect, then link again with the QR code and share your history.
 
 ## Option 3 — Manual setup (developers)
 

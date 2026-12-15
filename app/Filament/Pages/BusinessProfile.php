@@ -33,13 +33,13 @@ class BusinessProfile extends Page
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-building-storefront';
 
-    protected static string|UnitEnum|null $navigationGroup = 'WhatsApp Connection';
+    protected static string|UnitEnum|null $navigationGroup = 'WhatsApp';
 
     protected static ?string $navigationLabel = 'Business Profile';
 
     protected static ?string $title = 'Business profile';
 
-    protected static ?int $navigationSort = 12;
+    protected static ?int $navigationSort = 32;
 
     public ?int $phoneNumberId = null;
 

@@ -39,11 +39,10 @@ class Chat extends Page
 
     protected static ?string $title = 'Chat';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Messaging';
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-chat-bubble-left-right';
 
-    protected static ?int $navigationSort = 5;
+    protected static ?int $navigationSort = 2;
 
     #[Locked]
     public ?int $selectedConversationId = null;
@@ -87,6 +86,43 @@ class Chat extends Page
     public function getHeading(): string|\Illuminate\Contracts\Support\Htmlable|null
     {
         return null;
+    }
+
+    /** Numbers whose old WhatsApp Business app chats can be synced. */
+    protected function syncableNumbers(): Collection
+    {
+        return WhatsAppPhoneNumber::query()->orderByDesc('is_default')->get()
+            ->filter(fn (WhatsAppPhoneNumber $n) => \App\Services\WhatsApp\Coexistence\CoexistenceSyncService::isCoexistence($n))
+            ->values();
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('syncOldChats')
+                ->label('Sync old chats')
+                ->icon('heroicon-o-arrow-path')
+                ->color('gray')
+                ->size('sm')
+                ->visible(fn () => auth()->user()?->canManageCompany() && $this->syncableNumbers()->isNotEmpty())
+                ->modalHeading('Sync old chats from the WhatsApp Business app')
+                ->modalDescription('Bring the chats already on the phone (up to 6 months) and its contacts into WatNexus. WhatsApp allows this within 24 hours of connecting the number; the phone owner approves sharing in the app.')
+                ->modalSubmitActionLabel('Sync old chats')
+                ->schema(fn () => $this->syncableNumbers()->count() > 1 ? [
+                    \Filament\Forms\Components\Select::make('number')
+                        ->label('Number')
+                        ->options($this->syncableNumbers()->mapWithKeys(fn (WhatsAppPhoneNumber $n) => [$n->id => $n->label]))
+                        ->default($this->syncableNumbers()->contains('id', $this->numberId) ? $this->numberId : $this->syncableNumbers()->first()->id)
+                        ->required(),
+                ] : [])
+                ->action(function (array $data) {
+                    $number = $this->syncableNumbers()->firstWhere('id', (int) ($data['number'] ?? 0)) ?? $this->syncableNumbers()->first();
+
+                    \App\Filament\Resources\WhatsAppPhoneNumbers\Tables\WhatsAppPhoneNumbersTable::notify(
+                        app(\App\Services\WhatsApp\Coexistence\CoexistenceSyncService::class)->syncOldChats($number)
+                    );
+                }),
+        ];
     }
 
     public function getMaxContentWidth(): \Filament\Support\Enums\Width|string|null

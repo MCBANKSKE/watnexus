@@ -28,13 +28,13 @@ class Billing extends Page
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-credit-card';
 
-    protected static string|UnitEnum|null $navigationGroup = 'System';
+    protected static string|UnitEnum|null $navigationGroup = 'Settings';
 
-    protected static ?string $navigationLabel = 'Billing';
+    protected static ?string $navigationLabel = 'Plan & billing';
 
     protected static ?string $title = 'Plan & billing';
 
-    protected static ?int $navigationSort = 90;
+    protected static ?int $navigationSort = 41;
 
     public string $phone = '';
 

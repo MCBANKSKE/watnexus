@@ -7,7 +7,6 @@ use App\Services\WhatsApp\Coexistence\CoexistenceSyncService;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Notifications\Notification;
-use RuntimeException;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
@@ -100,33 +99,23 @@ class WhatsAppPhoneNumbersTable
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Close'),
                 ViewAction::make(),
-                Action::make('importFromApp')
-                    ->label('Import from WhatsApp app')
-                    ->icon('heroicon-o-arrow-down-tray')
-                    ->color('gray')
+                Action::make('syncOldChats')
+                    ->label('Sync old chats')
+                    ->icon('heroicon-o-arrow-path')
+                    ->color('primary')
                     ->visible(fn (WhatsAppPhoneNumber $record) => CoexistenceSyncService::isCoexistence($record))
-                    ->modalHeading('Import chats and contacts from the WhatsApp Business app')
+                    ->modalHeading('Sync old chats from the WhatsApp Business app')
                     ->modalDescription(fn (WhatsAppPhoneNumber $record) => self::importDescription($record))
-                    ->modalSubmitActionLabel('Request import')
-                    ->action(function (WhatsAppPhoneNumber $record) {
-                        $errors = [];
-                        foreach (array_keys(CoexistenceSyncService::TYPES) as $type) {
-                            try {
-                                app(CoexistenceSyncService::class)->request($record, $type);
-                            } catch (RuntimeException $e) {
-                                $errors[] = $e->getMessage();
-                            }
-                        }
-
-                        $errors
-                            ? Notification::make()->title('WhatsApp did not accept the import')
-                                ->body(implode(' ', $errors).' Meta only allows this within 24 hours of connecting. To try again, disconnect the number in the WhatsApp Business app (Settings → Account → Business Platform) and connect it again with the QR option.')
-                                ->danger()->persistent()->send()
-                            : Notification::make()->title('Import requested')
-                                ->body('Open the WhatsApp Business app on the phone and approve sharing chat history if asked. Chats and contacts appear here over the next minutes (large histories can take a few hours).')
-                                ->success()->persistent()->send();
-                    }),
+                    ->modalSubmitActionLabel('Sync old chats')
+                    ->action(fn (WhatsAppPhoneNumber $record) => self::notify(app(CoexistenceSyncService::class)->syncOldChats($record))),
             ]);
+    }
+
+    /** @param array{status: string, title: string, body: string} $result */
+    public static function notify(array $result): void
+    {
+        Notification::make()->title($result['title'])->body($result['body'])
+            ->status($result['status'])->persistent()->send();
     }
 
     protected static function syncLabel(WhatsAppPhoneNumber $record): ?string
@@ -154,14 +143,14 @@ class WhatsAppPhoneNumbersTable
         $state = CoexistenceSyncService::state($record);
 
         $lines = [
-            'WatNexus asks WhatsApp for this number\'s contacts and up to 6 months of chats. The phone owner approves sharing the chat history in the WhatsApp Business app.',
+            'WatNexus asks WhatsApp for the chats on this number\'s WhatsApp Business app (up to 6 months) and its contacts. The phone owner approves sharing the chat history in the app.',
             'Messages you send from the phone app also show up here automatically.',
         ];
 
         if ($ends) {
             $lines[] = $ends->isFuture()
-                ? 'You can request this until '.$ends->format('j M Y H:i').'.'
-                : 'Meta only allows this within 24 hours of connecting, and that time has passed. To import, disconnect the number in the WhatsApp Business app and connect it again with the QR option.';
+                ? 'You can sync until '.$ends->timezone(config('app.timezone'))->format('j M Y, H:i').'.'
+                : 'WhatsApp only shares old chats within 24 hours of connecting, and that time has passed. To sync, disconnect the number in the WhatsApp Business app and connect it again with the QR option.';
         } else {
             $lines[] = 'Meta only allows this within 24 hours of connecting. If it\'s been longer, the request will be refused.';
         }

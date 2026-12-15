@@ -1,6 +1,6 @@
 # Inbox & replies
 
-When customers reply to a campaign, an OTP or any message, their messages appear in **Messaging → Chat**.
+When customers reply to a campaign, an OTP or any message, their messages appear in **Chat**.
 
 ## Using the chat
 
@@ -32,7 +32,7 @@ Ways to chat freely more often:
 
 ## Conversations page
 
-**Messaging → Conversations** lists every conversation with its contact, number, status and last message — useful for searching and reporting.
+**Messaging → Conversation history** lists every conversation with its contact, number, status and last message — useful for searching and reporting.
 
 ## Get replies in your own system
 

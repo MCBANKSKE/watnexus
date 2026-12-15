@@ -26,9 +26,9 @@ class ApiKeyResource extends Resource
 
     protected static ?string $navigationLabel = 'API Keys';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Developers';
+    protected static string|UnitEnum|null $navigationGroup = 'Settings';
 
-    protected static ?int $navigationSort = 40;
+    protected static ?int $navigationSort = 42;
 
     public static function table(Table $table): Table
     {

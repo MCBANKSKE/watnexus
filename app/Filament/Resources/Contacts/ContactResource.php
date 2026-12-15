@@ -24,9 +24,9 @@ class ContactResource extends Resource
 
     protected static ?string $navigationLabel = 'Contacts';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Messaging';
+    protected static string|UnitEnum|null $navigationGroup = 'Customers';
 
-    protected static ?int $navigationSort = 20;
+    protected static ?int $navigationSort = 10;
 
     public static function form(Schema $schema): Schema
     {

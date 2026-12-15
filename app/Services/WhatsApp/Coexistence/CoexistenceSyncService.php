@@ -66,21 +66,96 @@ class CoexistenceSyncService
         return self::isCoexistence($number) && ($ends === null || $ends->isFuture());
     }
 
-    /** Call right after a QR (coexistence) signup: contacts first, then history. */
+    /**
+     * Call right after a QR (coexistence) signup: contacts first, then history.
+     * Meta often refuses the very first try while it finishes setting the
+     * number up, so anything refused is retried in the background.
+     */
     public function startAfterOnboarding(WhatsAppPhoneNumber $number): array
     {
         $this->updateState($number, ['onboarded_at' => now()->toIso8601String()]);
 
-        $warnings = [];
+        if ($this->requestPending($number) === []) {
+            return [];
+        }
+
+        \App\Jobs\RequestCoexistenceSyncJob::dispatch($number->id)->delay(now()->addMinute());
+
+        return ['WhatsApp was not ready to share this number\'s chats and contacts yet. WatNexus will keep asking automatically over the next hour; approve sharing chat history in the WhatsApp Business app if it asks.'];
+    }
+
+    /**
+     * The "Sync old chats" button: ask Meta for the phone app's chat history
+     * and contacts, and explain plainly what happens next.
+     *
+     * @return array{status: 'success'|'info'|'warning'|'danger', title: string, body: string}
+     */
+    public function syncOldChats(WhatsAppPhoneNumber $number): array
+    {
+        if (! self::isCoexistence($number)) {
+            return ['status' => 'info', 'title' => 'No old chats to sync',
+                'body' => 'Old chats can only be synced for numbers connected from the WhatsApp Business app (the QR option). This number was set up directly on the WhatsApp Business Platform, so its chats start in WatNexus.'];
+        }
+
+        $history = self::state($number)['history']['status'] ?? null;
+
+        if ($history === 'completed') {
+            return ['status' => 'info', 'title' => 'Old chats already synced',
+                'body' => 'WhatsApp has already sent this number\'s chat history ('.number_format((int) (self::state($number)['history']['messages'] ?? 0)).' messages). New messages, including those sent from the phone app, keep arriving on their own.'];
+        }
+
+        if (in_array($history, ['requested', 'importing'], true)) {
+            return ['status' => 'info', 'title' => 'Sync already under way',
+                'body' => 'WhatsApp is sending the old chats. If nothing appears, open the WhatsApp Business app on the phone and approve sharing chat history. Large histories can take a few hours.'];
+        }
+
+        $ends = self::windowEndsAt($number);
+
+        if ($ends && $ends->isPast()) {
+            return ['status' => 'danger', 'title' => 'Too late to sync this number',
+                'body' => 'WhatsApp only shares old chats within 24 hours of connecting a number, and that time passed on '.$ends->timezone(config('app.timezone'))->format('j M, H:i').'. '
+                    .'To sync them, disconnect the number in the WhatsApp Business app (Settings → Account → Business Platform), then connect it again in WatNexus with "Use my WhatsApp Business app" and press Sync old chats. Chats already in WatNexus are kept and not duplicated.'];
+        }
+
+        $errors = $this->requestPending($number);
+
+        if ($errors === []) {
+            return ['status' => 'success', 'title' => 'Syncing old chats',
+                'body' => 'Open the WhatsApp Business app on the phone and approve sharing chat history if it asks. Up to 6 months of chats and your contacts appear here over the next minutes (large histories can take a few hours).'];
+        }
+
+        \App\Jobs\RequestCoexistenceSyncJob::dispatch($number->id)->delay(now()->addMinute());
+
+        return ['status' => 'warning', 'title' => 'WhatsApp isn\'t ready yet',
+            'body' => implode(' ', $errors).' WatNexus will keep asking automatically'
+                .($ends ? ' until '.$ends->timezone(config('app.timezone'))->format('j M, H:i') : '').'. You can also press Sync old chats again in a few minutes.'];
+    }
+
+    /**
+     * Request every sync that hasn't been accepted yet.
+     *
+     * @return array<int, string> errors, empty when all were accepted
+     */
+    public function requestPending(WhatsAppPhoneNumber $number): array
+    {
+        $errors = [];
+
         foreach (array_keys(self::TYPES) as $type) {
+            $status = self::state($number->fresh() ?? $number)[$type]['status'] ?? null;
+
+            // Meta only accepts each sync once; don't ask again once it's under way.
+            if (in_array($status, ['requested', 'importing', 'completed', 'declined'], true)) {
+                continue;
+            }
+
             try {
                 $this->request($number, $type);
             } catch (RuntimeException $e) {
-                $warnings[] = $e->getMessage();
+                $errors[] = $e->getMessage();
             }
         }
 
-        return $warnings;
+        return $errors;
     }
 
     /** Ask Meta to start one sync ("contacts" or "history"). */
@@ -96,7 +171,25 @@ class CoexistenceSyncService
 
         if (! $response->successful()) {
             $error = $response->json('error.error_user_msg') ?? $response->json('error.message') ?? 'HTTP '.$response->status();
-            $this->updateState($number, [$type => ['status' => 'failed', 'error' => $error, 'requested_at' => now()->toIso8601String()]]);
+            $details = $response->json('error.error_data.details');
+            if (is_string($details) && $details !== '' && ! str_contains($error, $details)) {
+                $error .= ' ('.$details.')';
+            }
+
+            // Keep Meta's full answer (codes and trace id) for support.
+            Log::warning('WhatsApp refused a coexistence sync request', [
+                'number' => $number->id,
+                'sync_type' => $syncType,
+                'status' => $response->status(),
+                'error' => $response->json('error') ?? $response->body(),
+            ]);
+
+            $this->updateState($number, [$type => [
+                'status' => 'failed',
+                'error' => $error,
+                'requested_at' => now()->toIso8601String(),
+                'attempts' => (int) (self::state($number)[$type]['attempts'] ?? 0) + 1,
+            ]]);
 
             throw new RuntimeException("Could not request {$type} from WhatsApp: {$error}");
         }
