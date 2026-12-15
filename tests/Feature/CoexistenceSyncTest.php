@@ -321,4 +321,38 @@ class CoexistenceSyncTest extends TestCase
 
         Livewire::actingAs($this->admin())->test(Chat::class)->assertActionHidden('syncOldChats');
     }
+
+    public function test_meta_saying_the_window_closed_stops_retries_and_explains_reconnecting(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        // Our signup was an hour ago, but Meta counts from the first link and says no.
+        $this->number->update(['metadata' => ['coexistence' => ['onboarded_at' => now()->subHour()->toIso8601String()]]]);
+        Http::fake(['https://graph.example.test/v1.0/pn-1/smb_app_data' => Http::response(['error' => [
+            'message' => '(#135000) Generic user error', 'code' => 135000,
+            'error_data' => ['details' => 'Synchronization Request made outside of allowed time window: Synchronization request can only be made within 24 hours of onboarding'],
+        ]], 400)]);
+
+        $result = app(CoexistenceSyncService::class)->syncOldChats($this->number->fresh());
+
+        $this->assertSame('Too late to sync this number', $result['title']);
+        $this->assertStringContainsString('Business Platform and disconnect', $result['body']);
+        $this->assertStringNotContainsString('keep asking', $result['body']);
+        \Illuminate\Support\Facades\Queue::assertNothingPushed();
+        $this->assertFalse(CoexistenceSyncService::canRequest($this->number->fresh()));
+
+        // Pressing again doesn't call Meta.
+        Http::fake();
+        $this->assertSame('Too late to sync this number', app(CoexistenceSyncService::class)->syncOldChats($this->number->fresh())['title']);
+        Http::assertNothingSent();
+    }
+
+    public function test_linking_the_number_again_reopens_the_window(): void
+    {
+        $this->number->update(['metadata' => ['coexistence' => ['window_closed_at' => now()->subDay()->toIso8601String()]]]);
+        Http::fake(['https://graph.example.test/v1.0/pn-1/smb_app_data' => Http::response(['request_id' => 'r-1'])]);
+
+        $this->assertSame([], app(CoexistenceSyncService::class)->startAfterOnboarding($this->number->fresh()));
+        $this->assertTrue(CoexistenceSyncService::canRequest($this->number->fresh()));
+        $this->assertSame('requested', CoexistenceSyncService::state($this->number->fresh())['history']['status']);
+    }
 }

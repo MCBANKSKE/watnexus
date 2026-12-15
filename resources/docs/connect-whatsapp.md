@@ -42,7 +42,7 @@ Your number stays active in the app. Messages you send from WatNexus also appear
 
 WatNexus asks for your history and contacts as soon as you link. If they don't appear, press **Sync old chats** at the top of **Chat**, or next to the number under **WhatsApp → Phone Numbers**, and approve sharing on the phone if the app asks. WatNexus also retries by itself for the first hour, because WhatsApp sometimes isn't ready the moment a number is linked.
 
-Check progress under **WhatsApp → Phone Numbers** (column *WhatsApp app import*). WhatsApp only shares old chats within **24 hours of linking**. If you missed it, or chose not to share history: in the WhatsApp Business app go to **Settings → Account → Business Platform**, disconnect, then link again with the QR code and share your history.
+Check progress under **WhatsApp → Phone Numbers** (column *WhatsApp app import*). WhatsApp only shares old chats within **24 hours of the number being linked** to the WhatsApp Business Platform. That is counted from the *first* link, so reconnecting in WatNexus alone doesn't restart it. If you missed it, or chose not to share history: in the WhatsApp Business app go to **Settings → Account → Business Platform**, disconnect, then link again with the QR code and share your history.
 
 ## Option 3 — Manual setup (developers)
 

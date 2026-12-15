@@ -53,6 +53,12 @@ class CoexistenceSyncService
     /** When the 24-hour request window ends (null if unknown). */
     public static function windowEndsAt(WhatsAppPhoneNumber $number): ?Carbon
     {
+        // Meta counts from when the number was first linked to the platform,
+        // which can be earlier than our signup; trust Meta when it says no.
+        if ($closed = self::state($number)['window_closed_at'] ?? null) {
+            return Carbon::parse($closed);
+        }
+
         $onboarded = self::state($number)['onboarded_at'] ?? null;
 
         return $onboarded ? Carbon::parse($onboarded)->addHours(self::WINDOW_HOURS) : null;
@@ -73,7 +79,7 @@ class CoexistenceSyncService
      */
     public function startAfterOnboarding(WhatsAppPhoneNumber $number): array
     {
-        $this->updateState($number, ['onboarded_at' => now()->toIso8601String()]);
+        $this->updateState($number, ['onboarded_at' => now()->toIso8601String(), 'window_closed_at' => null]);
 
         if ($this->requestPending($number) === []) {
             return [];
@@ -112,12 +118,14 @@ class CoexistenceSyncService
         $ends = self::windowEndsAt($number);
 
         if ($ends && $ends->isPast()) {
-            return ['status' => 'danger', 'title' => 'Too late to sync this number',
-                'body' => 'WhatsApp only shares old chats within 24 hours of connecting a number, and that time passed on '.$ends->timezone(config('app.timezone'))->format('j M, H:i').'. '
-                    .'To sync them, disconnect the number in the WhatsApp Business app (Settings → Account → Business Platform), then connect it again in WatNexus with "Use my WhatsApp Business app" and press Sync old chats. Chats already in WatNexus are kept and not duplicated.'];
+            return self::tooLate(self::state($number)['window_closed_at'] ?? null ? null : $ends);
         }
 
         $errors = $this->requestPending($number);
+
+        if ($errors !== [] && (self::state($number->fresh() ?? $number)['window_closed_at'] ?? null)) {
+            return self::tooLate(null);
+        }
 
         if ($errors === []) {
             return ['status' => 'success', 'title' => 'Syncing old chats',
@@ -129,6 +137,16 @@ class CoexistenceSyncService
         return ['status' => 'warning', 'title' => 'WhatsApp isn\'t ready yet',
             'body' => implode(' ', $errors).' WatNexus will keep asking automatically'
                 .($ends ? ' until '.$ends->timezone(config('app.timezone'))->format('j M, H:i') : '').'. You can also press Sync old chats again in a few minutes.'];
+    }
+
+    /** @return array{status: 'danger', title: string, body: string} */
+    protected static function tooLate(?Carbon $endedAt): array
+    {
+        return ['status' => 'danger', 'title' => 'Too late to sync this number',
+            'body' => 'WhatsApp only shares old chats within 24 hours of a number being linked to the WhatsApp Business Platform'
+                .($endedAt ? ', and that time passed on '.$endedAt->timezone(config('app.timezone'))->format('j M, H:i') : ', counted from when it was first linked, and that time has passed')
+                .'. To sync them: in the WhatsApp Business app go to Settings → Account → Business Platform and disconnect, then in WatNexus open WhatsApp → Connect WhatsApp, choose "Use my WhatsApp Business app", scan the QR code and choose to share chat history. '
+                .'WatNexus asks for the chats right away; you can also press Sync old chats. Chats already in WatNexus are kept and not duplicated.'];
     }
 
     /**
@@ -183,6 +201,10 @@ class CoexistenceSyncService
                 'status' => $response->status(),
                 'error' => $response->json('error') ?? $response->body(),
             ]);
+
+            if (str_contains(strtolower((string) $details), 'outside of allowed time window')) {
+                $this->updateState($number, ['window_closed_at' => now()->toIso8601String()]);
+            }
 
             $this->updateState($number, [$type => [
                 'status' => 'failed',
