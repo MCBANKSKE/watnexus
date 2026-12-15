@@ -85,6 +85,53 @@ class CoexistenceSyncService
     }
 
     /**
+     * The "Sync old chats" button: ask Meta for the phone app's chat history
+     * and contacts, and explain plainly what happens next.
+     *
+     * @return array{status: 'success'|'info'|'warning'|'danger', title: string, body: string}
+     */
+    public function syncOldChats(WhatsAppPhoneNumber $number): array
+    {
+        if (! self::isCoexistence($number)) {
+            return ['status' => 'info', 'title' => 'No old chats to sync',
+                'body' => 'Old chats can only be synced for numbers connected from the WhatsApp Business app (the QR option). This number was set up directly on the WhatsApp Business Platform, so its chats start in WatNexus.'];
+        }
+
+        $history = self::state($number)['history']['status'] ?? null;
+
+        if ($history === 'completed') {
+            return ['status' => 'info', 'title' => 'Old chats already synced',
+                'body' => 'WhatsApp has already sent this number\'s chat history ('.number_format((int) (self::state($number)['history']['messages'] ?? 0)).' messages). New messages, including those sent from the phone app, keep arriving on their own.'];
+        }
+
+        if (in_array($history, ['requested', 'importing'], true)) {
+            return ['status' => 'info', 'title' => 'Sync already under way',
+                'body' => 'WhatsApp is sending the old chats. If nothing appears, open the WhatsApp Business app on the phone and approve sharing chat history. Large histories can take a few hours.'];
+        }
+
+        $ends = self::windowEndsAt($number);
+
+        if ($ends && $ends->isPast()) {
+            return ['status' => 'danger', 'title' => 'Too late to sync this number',
+                'body' => 'WhatsApp only shares old chats within 24 hours of connecting a number, and that time passed on '.$ends->timezone(config('app.timezone'))->format('j M, H:i').'. '
+                    .'To sync them, disconnect the number in the WhatsApp Business app (Settings → Account → Business Platform), then connect it again in WatNexus with "Use my WhatsApp Business app" and press Sync old chats. Chats already in WatNexus are kept and not duplicated.'];
+        }
+
+        $errors = $this->requestPending($number);
+
+        if ($errors === []) {
+            return ['status' => 'success', 'title' => 'Syncing old chats',
+                'body' => 'Open the WhatsApp Business app on the phone and approve sharing chat history if it asks. Up to 6 months of chats and your contacts appear here over the next minutes (large histories can take a few hours).'];
+        }
+
+        \App\Jobs\RequestCoexistenceSyncJob::dispatch($number->id)->delay(now()->addMinute());
+
+        return ['status' => 'warning', 'title' => 'WhatsApp isn\'t ready yet',
+            'body' => implode(' ', $errors).' WatNexus will keep asking automatically'
+                .($ends ? ' until '.$ends->timezone(config('app.timezone'))->format('j M, H:i') : '').'. You can also press Sync old chats again in a few minutes.'];
+    }
+
+    /**
      * Request every sync that hasn't been accepted yet.
      *
      * @return array<int, string> errors, empty when all were accepted

@@ -226,7 +226,7 @@ class CoexistenceSyncTest extends TestCase
         $this->actingAs($user)->get('/admin/whats-app-phone-numbers')
             ->assertOk()
             ->assertSee('Imported 1,234 messages')
-            ->assertSee('Import from WhatsApp app');
+            ->assertSee('Sync old chats');
     }
 
     public function test_refused_sync_after_signup_is_retried_in_the_background(): void
@@ -268,5 +268,57 @@ class CoexistenceSyncTest extends TestCase
         (new \App\Jobs\RequestCoexistenceSyncJob($this->number->id))->handle(app(CoexistenceSyncService::class));
 
         Http::assertNothingSent();
+    }
+
+    protected function admin(): User
+    {
+        Filament::setCurrentPanel('admin');
+        $user = User::factory()->create();
+        $user->attachToCompany($this->company, 'admin');
+        $user->assignRole(Role::findOrCreate('admin', 'web'));
+
+        return $user;
+    }
+
+    public function test_sync_old_chats_button_in_the_inbox_requests_history(): void
+    {
+        $this->number->update(['metadata' => ['coexistence' => ['onboarded_at' => now()->subHour()->toIso8601String()]]]);
+        Http::fake(['https://graph.example.test/v1.0/pn-1/smb_app_data' => Http::response(['request_id' => 'r-1'])]);
+
+        Livewire::actingAs($this->admin())->test(Chat::class)
+            ->assertActionVisible('syncOldChats')
+            ->callAction('syncOldChats')
+            ->assertNotified('Syncing old chats');
+
+        Http::assertSentCount(2);
+        $this->assertSame('requested', CoexistenceSyncService::state($this->number->fresh())['history']['status']);
+    }
+
+    public function test_sync_old_chats_explains_when_the_24_hours_have_passed(): void
+    {
+        $this->number->update(['metadata' => ['coexistence' => ['onboarded_at' => now()->subDays(3)->toIso8601String()]]]);
+        Http::fake();
+
+        $result = app(CoexistenceSyncService::class)->syncOldChats($this->number->fresh());
+
+        $this->assertSame('danger', $result['status']);
+        $this->assertStringContainsString('within 24 hours', $result['body']);
+        Http::assertNothingSent();
+    }
+
+    public function test_sync_old_chats_does_not_ask_twice(): void
+    {
+        $this->number->update(['metadata' => ['coexistence' => ['onboarded_at' => now()->toIso8601String(), 'history' => ['status' => 'importing']]]]);
+        Http::fake();
+
+        $this->assertSame('Sync already under way', app(CoexistenceSyncService::class)->syncOldChats($this->number->fresh())['title']);
+        Http::assertNothingSent();
+    }
+
+    public function test_sync_old_chats_button_is_hidden_without_business_app_numbers(): void
+    {
+        WhatsAppAccount::withoutGlobalScopes()->update(['connection_method' => WhatsAppAccount::METHOD_EMBEDDED_SIGNUP]);
+
+        Livewire::actingAs($this->admin())->test(Chat::class)->assertActionHidden('syncOldChats');
     }
 }
