@@ -129,10 +129,10 @@ class AdminPanelProvider extends PanelProvider
                 'team' => \Filament\Actions\Action::make('team')
                     ->label('Team & invitations')
                     ->icon('heroicon-o-user-plus')
-                    ->url(fn () => \App\Filament\Pages\Team::getUrl())
-                    // Hidden rather than a 500 if a stale route cache predates the page.
+                    ->url(fn () => \App\Filament\Pages\Team::urlIfRegistered())
+                    // Hidden rather than a 500 if a stale cache predates the page.
                     ->visible(fn () => auth()->user()?->canManageCompany()
-                        && \Illuminate\Support\Facades\Route::has('filament.admin.pages.team')),
+                        && \App\Filament\Pages\Team::urlIfRegistered() !== null),
                 'account' => \Filament\Actions\Action::make('account')
                     ->label('Account settings')
                     ->icon('heroicon-o-user-circle')

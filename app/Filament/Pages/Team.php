@@ -257,4 +257,14 @@ class Team extends Page implements HasTable
         unset($this->seats, $this->replyCounts);
         Notification::make()->title($success)->success()->send();
     }
+
+    /**
+     * The page URL, or null when its route isn't registered. That happens when
+     * Filament's component cache (bootstrap/cache/filament) was built before
+     * this page existed; links to it are hidden instead of failing.
+     */
+    public static function urlIfRegistered(): ?string
+    {
+        return \Illuminate\Support\Facades\Route::has(static::getRouteName()) ? static::getUrl() : null;
+    }
 }

@@ -70,7 +70,7 @@ class GettingStartedWidget extends Widget
                 'description' => 'Add staff as admins or agents so everyone replies from one number — each reply shows who sent it.',
                 'done' => ($company = auth()->user()?->activeCompany())
                     && ($company->users()->count() > 1 || \App\Models\TeamInvitation::query()->where('company_id', $company->id)->exists()),
-                'url' => \App\Filament\Pages\Team::getUrl(),
+                'url' => \App\Filament\Pages\Team::urlIfRegistered(),
                 'action' => 'Invite people',
             ],
             [
@@ -88,6 +88,9 @@ class GettingStartedWidget extends Widget
                 'action' => 'API keys',
             ],
         ];
+
+        // A step whose page isn't registered (e.g. a stale component cache) is left out, not a 500.
+        $steps = array_values(array_filter($steps, fn (array $step) => $step['url'] !== null));
 
         return [
             'paymentProblems' => MetaBilling::recentPaymentFailures(),
