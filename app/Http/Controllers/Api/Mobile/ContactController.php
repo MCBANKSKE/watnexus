@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Mobile;
 
 use App\Models\Contact;
 use App\Models\Conversation;
+use App\Services\Billing\BillingService;
 use App\Support\ApiResponse;
 use App\Support\Countries;
 use App\Support\Phone;
@@ -85,6 +86,83 @@ class ContactController extends MobileController
         }
 
         return ApiResponse::data(static::contact($contact), $contact->wasRecentlyCreated ? 'Contact saved.' : 'Contact updated.', $contact->wasRecentlyCreated ? 201 : 200);
+    }
+
+    /**
+     * POST /contacts/sync — contacts the user picked from the phone's address
+     * book, in batches of up to 500. New numbers are added (within the plan's
+     * contact limit); a number already in WatNexus only gets a name if it has
+     * none, so names typed in WatNexus are never overwritten.
+     */
+    public function sync(Request $request, BillingService $billing)
+    {
+        $data = $request->validate([
+            'country' => ['nullable', 'string', 'size:2'],
+            'contacts' => ['required', 'array', 'min:1', 'max:500'],
+            'contacts.*.phone' => ['required', 'string', 'max:40'],
+            'contacts.*.name' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $company = $this->company($request);
+        $code = Countries::codeFor($data['country'] ?? '') ?? $company->dialCode();
+        $usage = $billing->usage($company)['contacts'];
+        $room = $usage['limit'] === null ? PHP_INT_MAX : max(0, $usage['limit'] - $usage['used']);
+        $result = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'invalid' => 0, 'over_limit' => 0];
+        $seen = [];
+
+        foreach ($data['contacts'] as $item) {
+            $phone = Phone::withCountry($item['phone'], $code);
+            $name = trim((string) ($item['name'] ?? ''));
+
+            if (strlen($phone) < 8 || strlen($phone) > 15) {
+                $result['invalid']++;
+
+                continue;
+            }
+
+            // The same person often has one number saved twice.
+            if (isset($seen[$phone])) {
+                continue;
+            }
+            $seen[$phone] = true;
+
+            $contact = Contact::query()->withTrashed()->where('phone', $phone)->first();
+
+            if (! $contact || $contact->trashed()) {
+                if ($room <= 0) {
+                    $result['over_limit']++;
+
+                    continue;
+                }
+                $room--;
+            }
+
+            $isNew = ! $contact;
+            $contact ??= new Contact(['company_id' => $company->id, 'phone' => $phone, 'status' => 'active']);
+            $changed = $isNew || $contact->trashed();
+
+            if ($name !== '' && blank($contact->name)) {
+                $contact->name = $name;
+                $changed = true;
+            }
+
+            if (! $changed) {
+                $result['unchanged']++;
+
+                continue;
+            }
+
+            $contact->metadata = array_merge($contact->metadata ?? [], ['source' => $contact->metadata['source'] ?? 'phone_contacts']);
+            $contact->deleted_at = null;
+            $contact->save();
+            $result[$isNew ? 'created' : 'updated']++;
+        }
+
+        $message = $result['over_limit']
+            ? sprintf('Added %d contacts. %d were not added because your plan\'s contact limit is reached; upgrade under Billing to add more.', $result['created'], $result['over_limit'])
+            : sprintf('Added %d new and updated %d contacts.', $result['created'], $result['updated']);
+
+        return ApiResponse::data($result, $message);
     }
 
     public function update(Request $request, Contact $contact)

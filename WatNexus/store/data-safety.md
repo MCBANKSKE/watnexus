@@ -25,10 +25,10 @@ Re-check them whenever you add an SDK (analytics, crash reporting, push notifica
 | Messages → Other in-app messages | Yes | Optional | App functionality | Text the user sends to customers |
 | Photos and videos → Photos / Videos | Yes | Optional | App functionality | Only the files the user picks or shoots to send |
 | Files and docs | Yes | Optional | App functionality | Only documents the user picks to send |
+| Contacts → Contacts | Yes | Optional | App functionality | Only the phone contacts (name, number) the user selects in "Add contacts from this phone" |
 
 Answer **No** to everything else, including:
 - location;
-- contacts (the app never reads the phone's address book);
 - app activity and analytics;
 - web browsing;
 - app info and performance (no crash reporting SDK);
@@ -39,18 +39,19 @@ For each collected type, answer: **not processed ephemerally** (it is stored in 
 
 ## Permissions
 
-The release build's merged manifest asks for only two permissions:
+The release build's merged manifest asks for these permissions:
 
 | Permission | Why |
 |---|---|
 | `android.permission.INTERNET` | Talk to wat-nexus.com |
+| `android.permission.READ_CONTACTS` | "Add contacts from this phone": asked only when the user taps it, after an in-app explanation (Google Play's prominent disclosure). The user then picks which contacts are added; nothing is uploaded in the background. |
 | `com.watnexus.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Added by AndroidX; signature-level and private to this app, so users never see it |
 
 The app needs no other permissions:
 - **Camera** uses the system camera app through an intent, so there's no `CAMERA` permission.
 - **Gallery and files** use the system photo picker and document picker, so there's no storage or media permissions.
 
-There are therefore no Play "sensitive permission" declarations to fill in (photo/video permissions, all-files access, SMS, call log, location).
+Contacts is a normal runtime permission on Play (not a restricted one like SMS or call log), so it needs no declaration form, only the Data safety entry above and the in-app explanation. There are no photo/video, all-files, SMS, call log or location permissions.
 
 ## App content section
 

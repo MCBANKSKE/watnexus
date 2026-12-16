@@ -124,7 +124,7 @@ fun HomeScreen(api: WatNexusApi, session: Session, profile: Profile, navigator: 
         val modifier = Modifier.padding(padding)
         when (home.tab) {
             Tab.Chats -> ChatsTab(api, home, navigator, modifier)
-            Tab.Contacts -> ContactsTab(api, home, navigator, modifier)
+            Tab.Contacts -> ContactsTab(api, home, navigator, modifier, profile.company.name)
             Tab.Campaigns -> CampaignsTab(api, navigator, modifier)
         }
     }

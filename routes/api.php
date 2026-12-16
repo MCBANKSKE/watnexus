@@ -208,6 +208,7 @@ Route::prefix('mobile/v1')
             Route::controller(\App\Http\Controllers\Api\Mobile\ContactController::class)->group(function () {
                 Route::get('contacts', 'index')->name('contacts.index');
                 Route::post('contacts', 'store')->name('contacts.store');
+                Route::post('contacts/sync', 'sync')->name('contacts.sync');
                 Route::get('contacts/{contact}', 'show')->name('contacts.show');
                 Route::patch('contacts/{contact}', 'update')->name('contacts.update');
             });
