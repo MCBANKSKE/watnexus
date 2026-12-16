@@ -201,4 +201,22 @@ class BulkCampaignTest extends TestCase
         $this->assertDatabaseHas('contacts', ['phone' => '254711000001', 'name' => 'Jane', 'email' => 'jane@example.test']);
         $this->assertSame(2, $list->contacts()->count());
     }
+
+    public function test_the_downloadable_sample_csv_imports_cleanly(): void
+    {
+        $result = app(ContactImportService::class)->import($this->company, public_path('samples/watnexus-contacts-sample.csv'), null, '254');
+
+        $this->assertSame(['created' => 4, 'updated' => 0, 'skipped' => 0], array_slice($result, 0, 3));
+        $this->assertDatabaseHas('contacts', ['phone' => '254701334870', 'name' => 'Grace Mwangi']);
+        $this->assertDatabaseHas('contacts', ['phone' => '447700900123', 'name' => 'Oliver Smith']);
+    }
+
+    public function test_import_window_shows_the_sample(): void
+    {
+        $html = \App\Filament\Actions\ImportContactsAction::make()->getModalContent()->render();
+
+        $this->assertStringContainsString('Download sample CSV', $html);
+        $this->assertStringContainsString('samples/watnexus-contacts-sample.csv', $html);
+        $this->assertFileExists(public_path('samples/watnexus-contacts-sample.csv'));
+    }
 }

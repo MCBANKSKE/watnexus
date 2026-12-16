@@ -10,7 +10,7 @@ Numbers are stored as digits only (`254712345678`) and each customer's country f
 
 ## Import a CSV
 
-On **Contacts** (or inside a contact list) click **Import CSV**.
+On **Contacts** (or inside a contact list) click **Import CSV**. The window shows an example and has a **Download sample CSV** link: fill it in with Excel or Google Sheets, save as CSV and upload it.
 
 ```csv
 name,phone,email

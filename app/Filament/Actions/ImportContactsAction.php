@@ -27,7 +27,8 @@ class ImportContactsAction
             ->label('Import CSV')
             ->icon('heroicon-o-arrow-up-tray')
             ->color('gray')
-            ->modalDescription('Upload a .csv with a header row containing a "phone" column and optionally "name" and "email". Numbers should include the country code (e.g. 254712345678).')
+            ->modalDescription('Upload a .csv file with one contact per row. Only "phone" is required; "name" and "email" are optional. Existing contacts with the same number are updated, not duplicated.')
+            ->modalContent(view('filament.admin.contact-import-sample'))
             ->schema(array_filter([
                 FileUpload::make('file')
                     ->label('CSV file')
