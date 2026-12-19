@@ -133,6 +133,15 @@ class MessageController extends ApiController
             return ApiResponse::error($e->getMessage(), 422);
         }
 
+        // Respect opt-outs: a blocked contact asked not to be messaged (or replied STOP).
+        if ($contact->status === 'blocked') {
+            return ApiResponse::error(
+                'This contact has opted out of WhatsApp messages (blocked), so nothing was sent.',
+                422,
+                ['to' => ['opted_out']]
+            );
+        }
+
         // Logged as sent through the API (by this key), not by a person.
         $key = $this->apiKey($request);
         $attributes['metadata'] = ($attributes['metadata'] ?? []) + ['api_key_id' => $key->id, 'api_key_name' => $key->name];

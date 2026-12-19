@@ -200,6 +200,8 @@ class ProcessWebhookEventJob implements ShouldQueue
             return;
         }
 
+        $this->applyOptOutKeyword($conversation->contact_id, $message);
+
         ForwardEventToCompanyWebhookJob::dispatchFor($message, 'message.received');
 
         $conversation->updateQuietly([
@@ -208,6 +210,43 @@ class ProcessWebhookEventJob implements ShouldQueue
             'last_message_direction' => 'inbound',
             'unread_count' => $conversation->unread_count + 1,
         ]);
+    }
+
+    /** Replies that opt a contact out of, or back in to, the business's messages. */
+    public const OPT_OUT_KEYWORDS = ['STOP', 'STOP ALL', 'UNSUBSCRIBE', 'OPT OUT', 'OPTOUT'];
+
+    public const OPT_IN_KEYWORDS = ['START', 'UNSTOP', 'OPT IN', 'OPTIN'];
+
+    /**
+     * A reply of just "STOP" blocks the contact, so campaigns and the API skip them.
+     * "START" unblocks them, but only when it was a STOP reply that blocked them,
+     * never a block the business set by hand.
+     */
+    protected function applyOptOutKeyword(int $contactId, Message $message): void
+    {
+        if ($message->type !== 'text' || ! is_string($message->body)) {
+            return;
+        }
+
+        $word = strtoupper(trim(preg_replace('/\s+/', ' ', $message->body), " \t\n\r\0\x0B.!"));
+        $contact = Contact::withoutGlobalScopes()->find($contactId);
+
+        if (! $contact) {
+            return;
+        }
+
+        $metadata = $contact->metadata ?? [];
+
+        if (in_array($word, self::OPT_OUT_KEYWORDS, true) && $contact->status !== 'blocked') {
+            $metadata['opted_out_by'] = 'keyword';
+            $metadata['opted_out_at'] = now()->toIso8601String();
+            $contact->forceFill(['status' => 'blocked', 'metadata' => $metadata])->save();
+        } elseif (in_array($word, self::OPT_IN_KEYWORDS, true)
+            && $contact->status === 'blocked'
+            && ($metadata['opted_out_by'] ?? null) === 'keyword') {
+            unset($metadata['opted_out_by'], $metadata['opted_out_at']);
+            $contact->forceFill(['status' => 'active', 'metadata' => $metadata])->save();
+        }
     }
 
     protected function phoneNumber(array $value): ?WhatsAppPhoneNumber
