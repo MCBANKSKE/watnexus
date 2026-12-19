@@ -48,6 +48,10 @@ curl -X POST https://app.example.com/api/v1/messages/send-media \
 
 `type` is `image`, `video`, `audio`, `document` or `sticker`. The URL must be publicly reachable over HTTPS.
 
+## Opted-out contacts
+
+Every send endpoint refuses a number whose contact is **Blocked** (opted out, for example after replying STOP) with `422` and `errors.to = ["opted_out"]`. Nothing is sent or charged. See [Contacts](/docs/contacts#opt-outs-statuses).
+
 ## Check status
 
 ```bash
