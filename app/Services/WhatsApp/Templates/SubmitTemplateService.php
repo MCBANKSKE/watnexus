@@ -124,6 +124,13 @@ class SubmitTemplateService
 
                 if ($type === 'URL') {
                     $out['url'] = $button['url'] ?? '';
+
+                    // Meta refuses a dynamic link ({{1}} at the end) without a sample of the full link.
+                    if (str_contains($out['url'], '{{1}}')) {
+                        $sample = $button['example'] ?? null;
+                        $sample = is_array($sample) ? ($sample[0] ?? null) : $sample;
+                        $out['example'] = [(string) ($sample ?: str_replace('{{1}}', 'sample', $out['url']))];
+                    }
                 }
                 if ($type === 'PHONE_NUMBER') {
                     $out['phone_number'] = $button['phone_number'] ?? '';
