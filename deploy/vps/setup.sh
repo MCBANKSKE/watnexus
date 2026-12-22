@@ -11,6 +11,10 @@
 #   bash setup.sh wat-nexus.com
 #
 # It is safe to run again: steps that are already done are skipped.
+#
+# Shares the server safely with other projects: it uses the database server that is already
+# installed (MariaDB or MySQL) instead of replacing it, runs PHP in its own pool, adds only its
+# own Nginx site (never the catch-all), and leaves an active firewall's other rules alone.
 set -euo pipefail
 
 DOMAIN="${1:-}"
@@ -27,47 +31,98 @@ say() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 ask() { local q="$1" d="${2:-}" a; read -r -p "$q${d:+ [$d]}: " a </dev/tty || true; echo "${a:-$d}"; }
 rand() { openssl rand -hex "${1:-24}"; }
 
+installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q "install ok installed"; }
+
+say "Checking what is already on this server"
+# Database: keep whichever server is installed. Replacing MariaDB with MySQL (or the other way)
+# uninstalls it and takes every other app's database offline.
+if installed mariadb-server || installed mariadb-server-core; then
+  DB_PKG=mariadb-server; echo "MariaDB is installed: WatNexus will use it."
+elif installed mysql-server-8.0 || installed mysql-server-core-8.0; then
+  if ls /var/lib/mysql/debian-10.*.flag /var/lib/mysql/aria_log_control >/dev/null 2>&1; then
+    echo "MySQL is installed but /var/lib/mysql holds MariaDB data. Put MariaDB back first"
+    echo "(apt-get remove mysql-server-8.0 mysql-server-core-8.0 && apt-get install mariadb-server), then run this again."
+    exit 1
+  fi
+  DB_PKG=mysql-server; echo "MySQL is installed: WatNexus will use it."
+else
+  DB_PKG=mariadb-server; echo "No database server yet: installing MariaDB."
+fi
+OTHER_SITES=$(ls /etc/nginx/sites-enabled/ 2>/dev/null | grep -vxE 'watnexus|default' || true)
+if [[ -n "$OTHER_SITES" ]]; then
+  echo "Other Nginx sites found (they are left as they are): $(echo $OTHER_SITES)"
+fi
+OTHER_APPS=$( { ls /opt 2>/dev/null | grep -vxE 'containerd|google|digitalocean|hostinger|monarx.*'; ls /var/www 2>/dev/null | grep -vxE 'html|watnexus'; \
+  mysql -N -e 'SHOW DATABASES' 2>/dev/null | grep -vxE 'information_schema|mysql|performance_schema|sys|watnexus' | sed 's/^/database:/'; } | tr '\n' ' ' | sed 's/ *$//' || true)
+if [[ -n "$OTHER_SITES$OTHER_APPS" && "${SHARED_OK:-}" != 1 ]]; then
+  echo
+  echo "This server already runs other things: ${OTHER_SITES:+sites: $(echo $OTHER_SITES)  }${OTHER_APPS:+services/folders: $OTHER_APPS}"
+  echo "WatNexus will be added next to them without changing them."
+  [[ "$(ask 'Type yes to continue' no)" == yes ]] || { echo "Stopped. Nothing was changed."; exit 1; }
+fi
+
 say "Installing system packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -yq software-properties-common curl git unzip ufw cron nginx mysql-server redis-server supervisor \
-  certbot python3-certbot-nginx \
-  php$PHP-fpm php$PHP-cli php$PHP-mysql php$PHP-sqlite3 php$PHP-redis php$PHP-mbstring php$PHP-xml php$PHP-curl \
-  php$PHP-zip php$PHP-gd php$PHP-intl php$PHP-bcmath php$PHP-opcache
+PKGS=(software-properties-common curl git unzip cron nginx redis-server supervisor certbot python3-certbot-nginx
+  php$PHP-fpm php$PHP-cli php$PHP-mysql php$PHP-sqlite3 php$PHP-redis php$PHP-mbstring php$PHP-xml php$PHP-curl
+  php$PHP-zip php$PHP-gd php$PHP-intl php$PHP-bcmath php$PHP-opcache)
+installed "$DB_PKG" || PKGS+=("$DB_PKG")
+# --no-remove: never uninstall another package to make room (apt stops with an error instead).
+apt-get install -yq --no-remove "${PKGS[@]}"
+systemctl enable --now mariadb 2>/dev/null || systemctl enable --now mysql
 if ! command -v node >/dev/null || [[ "$(node -v | cut -c2- | cut -d. -f1)" -lt 20 ]]; then
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
-  apt-get install -yq nodejs
+  apt-get install -yq --no-remove nodejs
 fi
 if ! command -v composer >/dev/null; then
   curl -fsSL https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer
 fi
 
-say "Firewall: allow SSH, HTTP and HTTPS"
-ufw allow 22/tcp >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ufw --force enable >/dev/null || true
+if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
+  say "Firewall is on: allowing HTTP and HTTPS (other rules unchanged)"
+  ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null
+fi
 
-say "Tuning PHP for speed (OPcache)"
+say "PHP: a separate pool for WatNexus"
+# Undo changes an earlier version of this script made to the shared pool.
+WWW_POOL=/etc/php/$PHP/fpm/pool.d/www.conf
+if [[ -f $WWW_POOL ]] && grep -q "^user = $APP_USER" $WWW_POOL; then
+  sed -i "s/^user = $APP_USER/user = www-data/; s/^group = $APP_USER/group = www-data/" $WWW_POOL
+fi
 cat > /etc/php/$PHP/fpm/conf.d/99-watnexus.ini <<EOF
-memory_limit=512M
-upload_max_filesize=100M
-post_max_size=110M
-max_execution_time=120
+; Shared OPcache sizing (only affects PHP apps). App-specific settings live in pool.d/watnexus.conf.
 opcache.enable=1
 opcache.memory_consumption=256
 opcache.interned_strings_buffer=32
 opcache.max_accelerated_files=50000
-opcache.validate_timestamps=0
 opcache.jit=tracing
 opcache.jit_buffer_size=64M
 realpath_cache_size=4096K
 realpath_cache_ttl=600
 EOF
-sed -i "s/^pm.max_children = .*/pm.max_children = 20/" /etc/php/$PHP/fpm/pool.d/www.conf
-sed -i "s/^user = www-data/user = $APP_USER/; s/^group = www-data/group = $APP_USER/" /etc/php/$PHP/fpm/pool.d/www.conf
-sed -i "s/^listen.owner = .*/listen.owner = www-data/; s/^listen.group = .*/listen.group = www-data/" /etc/php/$PHP/fpm/pool.d/www.conf
-
 say "App user and folder"
 id -u $APP_USER >/dev/null 2>&1 || useradd -m -s /bin/bash $APP_USER
 mkdir -p $APP_DIR && chown $APP_USER:$APP_USER $APP_DIR
+cat > /etc/php/$PHP/fpm/pool.d/watnexus.conf <<EOF
+[watnexus]
+user = $APP_USER
+group = $APP_USER
+listen = /run/php/watnexus.sock
+listen.owner = www-data
+listen.group = www-data
+pm = dynamic
+pm.max_children = 12
+pm.start_servers = 2
+pm.min_spare_servers = 1
+pm.max_spare_servers = 4
+php_admin_value[memory_limit] = 512M
+php_admin_value[upload_max_filesize] = 100M
+php_admin_value[post_max_size] = 110M
+php_admin_value[max_execution_time] = 120
+; Deploys reload PHP-FPM, so files need not be re-checked on every request.
+php_admin_value[opcache.validate_timestamps] = 0
+EOF
 
 if [[ ! -f $APP_DIR/artisan ]]; then
   say "Getting the code from GitHub"
@@ -132,16 +187,25 @@ setenv SESSION_DRIVER redis
 setenv QUEUE_CONNECTION redis
 setenv REDIS_CLIENT phpredis
 setenv REDIS_HOST 127.0.0.1
+# Own Redis databases and key prefix, so other apps on this Redis are not touched.
+setenv REDIS_DB 4
+setenv REDIS_CACHE_DB 5
+setenv REDIS_PREFIX watnexus_
 setenv BROADCAST_CONNECTION reverb
 grep -qE '^REVERB_APP_KEY=.+' .env || { setenv REVERB_APP_ID "$(shuf -i 100000-999999 -n1)"; setenv REVERB_APP_KEY "$(rand 10)"; setenv REVERB_APP_SECRET "$(rand 20)"; }
 setenv REVERB_HOST "$DOMAIN"
 setenv REVERB_PORT 443
 setenv REVERB_SCHEME https
 setenv REVERB_SERVER_HOST 127.0.0.1
-setenv REVERB_SERVER_PORT 8080
+REVERB_LOCAL_PORT=$(grep -E '^REVERB_SERVER_PORT=[0-9]+' .env | cut -d= -f2 || true)
+if [[ -z "$REVERB_LOCAL_PORT" ]]; then
+  REVERB_LOCAL_PORT=8080
+  while ss -ltnH "sport = :$REVERB_LOCAL_PORT" | grep -q .; do REVERB_LOCAL_PORT=$((REVERB_LOCAL_PORT + 1)); done
+fi
+setenv REVERB_SERVER_PORT $REVERB_LOCAL_PORT
 # The app publishes events straight to Reverb on this server, so live updates work before HTTPS is set up.
 setenv REVERB_PUBLISH_HOST 127.0.0.1
-setenv REVERB_PUBLISH_PORT 8080
+setenv REVERB_PUBLISH_PORT $REVERB_LOCAL_PORT
 setenv REVERB_PUBLISH_SCHEME http
 if grep -qE '^WHATSAPP_OAUTH_SUCCESS_REDIRECT=/admin/whats-app-accounts' .env; then setenv WHATSAPP_OAUTH_SUCCESS_REDIRECT /admin/whatsapp-accounts; fi
 
@@ -193,9 +257,9 @@ sudo -u $APP_USER php artisan optimize
 say "Nginx"
 cat > /etc/nginx/sites-available/watnexus <<EOF
 server {
-    listen 80 default_server;
-    listen [::]:80 default_server;
-    server_name $DOMAIN www.$DOMAIN _;
+    listen 80;
+    listen [::]:80;
+    server_name $DOMAIN www.$DOMAIN;
     root $APP_DIR/public;
     index index.php;
     client_max_body_size 110M;
@@ -215,7 +279,7 @@ server {
         proxy_set_header Upgrade \$http_upgrade;
         proxy_set_header Connection "Upgrade";
         proxy_read_timeout 3600;
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:$REVERB_LOCAL_PORT;
     }
 
     location /build/ { expires 1y; add_header Cache-Control "public, immutable"; try_files \$uri =404; }
@@ -224,7 +288,7 @@ server {
 
     location ~ \.php\$ {
         include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:/run/php/php$PHP-fpm.sock;
+        fastcgi_pass unix:/run/php/watnexus.sock;
         fastcgi_read_timeout 120;
     }
 
@@ -233,9 +297,11 @@ server {
 }
 EOF
 ln -sf /etc/nginx/sites-available/watnexus /etc/nginx/sites-enabled/watnexus
-rm -f /etc/nginx/sites-enabled/default
-nginx -t && systemctl reload nginx
-systemctl restart php$PHP-fpm
+# Only remove the stock welcome page when nothing else is served.
+if [[ -z "$OTHER_SITES" || "$OTHER_SITES" == default ]]; then rm -f /etc/nginx/sites-enabled/default; fi
+php-fpm$PHP -t && systemctl restart php$PHP-fpm
+if ! nginx -t; then rm -f /etc/nginx/sites-enabled/watnexus; echo "Nginx rejected the WatNexus site; it was removed again and other sites are unaffected."; exit 1; fi
+systemctl reload nginx
 
 say "Background workers (queue, real-time) and scheduler"
 cat > /etc/supervisor/conf.d/watnexus.conf <<EOF
@@ -251,7 +317,7 @@ stopwaitsecs=1810
 stdout_logfile=$APP_DIR/storage/logs/queue.log
 
 [program:watnexus-reverb]
-command=php $APP_DIR/artisan reverb:start --host=127.0.0.1 --port=8080
+command=php $APP_DIR/artisan reverb:start --host=127.0.0.1 --port=$REVERB_LOCAL_PORT
 directory=$APP_DIR
 user=$APP_USER
 autostart=true
@@ -284,4 +350,4 @@ Done. WatNexus is installed in $APP_DIR.
 EOF
 if [[ -n "${NEW_VERIFY_TOKEN:-}" ]]; then echo "  • Meta webhook verify token (paste it in Meta → WhatsApp → Configuration): $NEW_VERIFY_TOKEN"; fi
 if [[ -f /root/.watnexus-super-admin ]]; then echo "  • Super admin login:  cat /root/.watnexus-super-admin"; fi
-echo "  • Test it now, before DNS moves: http://$IP/login"
+if [[ -z "$OTHER_SITES" || "$OTHER_SITES" == default ]]; then echo "  • Test it now, before DNS moves: http://$IP/login"; fi
