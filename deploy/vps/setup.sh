@@ -43,7 +43,7 @@ if ! command -v composer >/dev/null; then
 fi
 
 say "Firewall: allow SSH, HTTP and HTTPS"
-ufw allow OpenSSH >/dev/null; ufw allow 'Nginx Full' >/dev/null; ufw --force enable >/dev/null
+ufw allow 22/tcp >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ufw --force enable >/dev/null || true
 
 say "Tuning PHP for speed (OPcache)"
 cat > /etc/php/$PHP/fpm/conf.d/99-watnexus.ini <<EOF
