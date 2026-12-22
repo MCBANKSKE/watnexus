@@ -8,7 +8,9 @@
     "require": {
         "php": "^8.2",
         "filament/filament": "^5.7",
+        "inertiajs/inertia-laravel": "^3.8",
         "laravel/framework": "^12.0",
+        "laravel/reverb": "^1.15",
         "laravel/sanctum": "^4.3",
         "laravel/socialite": "*",
         "laravel/tinker": "^2.10.1",

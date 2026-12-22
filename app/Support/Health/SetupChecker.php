@@ -55,9 +55,14 @@ class SetupChecker
         $this->section('WhatsApp / Meta');
         $this->checkWhatsAppConfig();
 
+        $this->checkWebhookSignatures();
+
         if (! $offline) {
             $this->checkMetaApp();
             $this->checkWebhook();
+            if ($databaseOk) {
+                $this->checkAccountSubscriptions();
+            }
         }
 
         if ($databaseOk) {
@@ -337,6 +342,77 @@ class SetupChecker
                 warnOnly: true
             );
         }
+    }
+
+    /** Meta sends webhooks, but WatNexus rejects them because the app secret doesn't match. */
+    protected function checkWebhookSignatures(): void
+    {
+        $badAt = Cache::get('watnexus:webhook-bad-signature-at');
+        $goodAt = Cache::get('watnexus:webhook-good-at');
+
+        if (! $badAt) {
+            return;
+        }
+
+        $bad = Carbon::parse($badAt);
+        $recent = $bad->gt(now()->subDay()) && (! $goodAt || $bad->gt(Carbon::parse($goodAt)));
+
+        $this->result(
+            ! $recent,
+            'Meta webhooks are accepted (last rejected '.$bad->diffForHumans().')',
+            'Incoming messages are being REJECTED: their signature does not match WHATSAPP_APP_SECRET ('
+                .Cache::get('watnexus:webhook-bad-signature', 0).' rejected so far, last '.$bad->diffForHumans()
+                .'). Copy the App Secret again from Meta → App settings → Basic for the same app that has the webhook, put it in .env, then php artisan config:clear.'
+        );
+    }
+
+    /** Each WhatsApp Business Account must have this app subscribed, or Meta sends its messages nowhere. */
+    protected function checkAccountSubscriptions(): void
+    {
+        if (! Schema::hasTable('whatsapp_accounts') || ! config('services.whatsapp.app_id')) {
+            return;
+        }
+
+        $base = rtrim(config('services.whatsapp.api_url'), '/').'/'.config('services.whatsapp.graph_version');
+        $appId = (string) config('services.whatsapp.app_id');
+
+        \App\Models\WhatsAppAccount::withoutGlobalScopes()->whereNotNull('business_account_id')->get()
+            ->each(function ($account) use ($base, $appId) {
+                $name = $account->name ?: $account->business_account_id;
+
+                try {
+                    $response = Http::timeout(15)->withToken((string) $account->access_token)
+                        ->get($base.'/'.$account->business_account_id.'/subscribed_apps');
+                } catch (Throwable $e) {
+                    return;
+                }
+
+                if (! $response->successful()) {
+                    $this->bad(
+                        "Cannot check webhooks for {$name}",
+                        'Meta says: '.($response->json('error.message') ?? 'HTTP '.$response->status()).' — the access token may have expired. Reconnect this number in WhatsApp → Connect WhatsApp.'
+                    );
+
+                    return;
+                }
+
+                $subscribed = collect($response->json('data', []))
+                    ->contains(fn ($app) => (string) ($app['whatsapp_business_api_data']['id'] ?? $app['id'] ?? '') === $appId);
+
+                if ($subscribed) {
+                    $this->good("{$name} sends its messages to WatNexus");
+
+                    return;
+                }
+
+                // Fix it on the spot: subscribe our app to this WABA.
+                $fix = Http::timeout(15)->withToken((string) $account->access_token)
+                    ->post($base.'/'.$account->business_account_id.'/subscribed_apps');
+
+                $fix->successful() && $fix->json('success')
+                    ? $this->caution("{$name} was not sending messages to WatNexus — fixed now", 'New messages will arrive from now on. Messages sent before this are not re-delivered by Meta.')
+                    : $this->bad("{$name} is not sending messages to WatNexus", 'Meta refused to subscribe: '.($fix->json('error.message') ?? 'HTTP '.$fix->status()).'. Reconnect the number in WhatsApp → Connect WhatsApp.');
+            });
     }
 
     protected function checkConnectedAccounts(): void
