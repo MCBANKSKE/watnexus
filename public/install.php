@@ -437,41 +437,163 @@ function wn_parse_args($definition, array $tokens): array
     return $params;
 }
 
+define('WN_COMPOSER_LOG', WN_BASE.'/storage/logs/installer-composer.log');
+const WN_COMPOSER_DONE = '__WN_COMPOSER_EXIT__';
+
+/** Remove cached service/package lists so stale entries (e.g. removed packages) can't break package:discover. */
+function wn_clear_bootstrap_cache(): array
+{
+    $removed = [];
+    foreach (array_merge(['packages.php', 'services.php', 'config.php', 'events.php'], array_map('basename', glob(WN_BASE.'/bootstrap/cache/routes-*.php') ?: [])) as $file) {
+        if (is_file($path = WN_BASE.'/bootstrap/cache/'.$file) && @unlink($path)) {
+            $removed[] = $file;
+        }
+    }
+
+    return $removed;
+}
+
+/**
+ * Start Composer in the background and return at once. The browser polls
+ * wn_composer_status() for live output, so slow installs no longer hit the
+ * web server's request timeout.
+ */
 function wn_run_composer(string $sub): array
 {
     $allowed = [
-        'install' => ['install', '--no-dev', '--optimize-autoloader', '--no-interaction', '--no-progress'],
-        'dump-autoload' => ['dump-autoload', '--optimize', '--no-interaction'],
+        // --prefer-dist downloads release zips instead of cloning every package's git history.
+        'install' => ['install', '--no-dev', '--prefer-dist', '--optimize-autoloader', '--no-interaction', '--no-progress', '--no-ansi'],
+        'dump-autoload' => ['dump-autoload', '--optimize', '--no-dev', '--no-interaction', '--no-ansi'],
     ];
     if (! isset($allowed[$sub])) {
         return ['ok' => false, 'output' => 'Unknown composer action.'];
     }
     if (! function_exists('proc_open')) {
-        return ['ok' => false, 'output' => 'proc_open is disabled on this server, so Composer can\'t run from the browser. Upload the vendor folder, or ask your host to run "composer install --no-dev".'];
+        return ['ok' => false, 'output' => 'proc_open is disabled on this server, so Composer can\'t run from the browser. Use "Upload vendor.zip" below instead.'];
+    }
+    if (wn_composer_status()['running']) {
+        return ['ok' => false, 'output' => 'Composer is already running. Wait for it to finish.'];
     }
 
     $php = wn_setting('INSTALLER_PHP_BINARY') ?: (is_executable(PHP_BINDIR.'/php') ? PHP_BINDIR.'/php' : 'php');
     $composer = wn_setting('INSTALLER_COMPOSER_PATH');
     $cmd = match (true) {
-        $composer !== '' && str_ends_with($composer, '.phar') => [$php, $composer],
+        $composer !== '' && str_ends_with($composer, '.phar') => [$php, '-d', 'memory_limit=-1', $composer],
         $composer !== '' => [$composer],
-        is_file(WN_BASE.'/composer.phar') => [$php, WN_BASE.'/composer.phar'],
+        is_file(WN_BASE.'/composer.phar') => [$php, '-d', 'memory_limit=-1', WN_BASE.'/composer.phar'],
         default => ['composer'],
     };
     $cmd = array_merge($cmd, $allowed[$sub]);
 
-    @set_time_limit(900);
-    $env = ['COMPOSER_HOME' => WN_BASE.'/storage/framework/composer', 'HOME' => WN_BASE.'/storage/framework', 'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin'];
-    $process = @proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, WN_BASE, $env);
-    if (! is_resource($process)) {
-        return ['ok' => false, 'output' => 'Could not start Composer. Set INSTALLER_COMPOSER_PATH in .env to the composer binary or composer.phar.'];
-    }
-    $out = stream_get_contents($pipes[1]);
-    fclose($pipes[1]);
-    $status = proc_close($process);
-    wn_log('composer '.$sub.' → exit '.$status);
+    $cleared = wn_clear_bootstrap_cache();
+    @mkdir(WN_BASE.'/storage/framework/composer/cache', 0775, true);
+    $env = [
+        'COMPOSER_HOME' => WN_BASE.'/storage/framework/composer',
+        'COMPOSER_CACHE_DIR' => WN_BASE.'/storage/framework/composer/cache', // kept between runs: later installs reuse downloads
+        'COMPOSER_MEMORY_LIMIT' => '-1',
+        'COMPOSER_PROCESS_TIMEOUT' => '0',
+        'COMPOSER_NO_INTERACTION' => '1',
+        'COMPOSER_ALLOW_SUPERUSER' => '1',
+        'HOME' => WN_BASE.'/storage/framework',
+        'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin',
+    ];
+    $exports = implode(' ', array_map(fn ($k, $v) => $k.'='.escapeshellarg($v), array_keys($env), $env));
+    $log = escapeshellarg(WN_COMPOSER_LOG);
+    $line = implode(' ', array_map('escapeshellarg', $cmd));
+    $script = 'cd '.escapeshellarg(WN_BASE).' && ( env '.$exports.' '.$line.' ; echo "'.WN_COMPOSER_DONE.'$?" ) > '.$log.' 2>&1';
 
-    return ['ok' => $status === 0, 'command' => implode(' ', array_slice($cmd, -count($allowed[$sub]) - 1)), 'exit' => $status, 'output' => trim((string) $out)];
+    file_put_contents(WN_COMPOSER_LOG, '$ composer '.implode(' ', $allowed[$sub]).PHP_EOL.($cleared ? 'Cleared old bootstrap cache: '.implode(', ', $cleared).PHP_EOL : ''));
+    $detach = trim((string) @shell_exec('command -v setsid 2>/dev/null')) !== '' ? 'setsid ' : '';
+    $process = @proc_open(['sh', '-c', 'nohup '.$detach.'sh -c '.escapeshellarg($script).' > /dev/null 2>&1 &'], [], $pipes, WN_BASE);
+    if (! is_resource($process)) {
+        return ['ok' => false, 'output' => 'Could not start Composer. Set INSTALLER_COMPOSER_PATH in .env to the composer binary or composer.phar, or use "Upload vendor.zip".'];
+    }
+    proc_close($process);
+    wn_state(['composer_started_at' => time()] + wn_state());
+    wn_log('composer '.$sub.' started in background');
+
+    return ['ok' => true, 'started' => true, 'output' => 'Composer started. Output appears below as it runs (usually 1–5 minutes).'];
+}
+
+function wn_composer_status(): array
+{
+    $log = is_file(WN_COMPOSER_LOG) ? (string) file_get_contents(WN_COMPOSER_LOG) : '';
+    $done = preg_match('/'.WN_COMPOSER_DONE.'(\d+)/', $log, $m) === 1;
+    $started = (int) (wn_state()['composer_started_at'] ?? 0);
+    // A run that never reported back within 30 minutes was killed by the host.
+    $running = $log !== '' && ! $done && $started > time() - 1800;
+    $output = trim(preg_replace('/'.WN_COMPOSER_DONE.'\d+/', '', $log));
+
+    return [
+        'ok' => $done ? (int) $m[1] === 0 : null,
+        'running' => $running,
+        'done' => $done,
+        'exit' => $done ? (int) $m[1] : null,
+        'seconds' => $started ? time() - $started : null,
+        'output' => strlen($output) > 12000 ? '…'.substr($output, -12000) : $output,
+    ];
+}
+
+/** Replace vendor/ with an uploaded vendor.zip (built elsewhere with composer install --no-dev). */
+function wn_vendor_upload(array $file): array
+{
+    if (! class_exists(ZipArchive::class)) {
+        return ['ok' => false, 'output' => 'The PHP zip extension is not enabled, so the zip can\'t be opened here. Extract it with cPanel File Manager instead.'];
+    }
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        $limit = ini_get('upload_max_filesize');
+
+        return ['ok' => false, 'output' => match ($file['error'] ?? null) {
+            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => "The file is larger than this server allows ({$limit}). Raise upload_max_filesize and post_max_size in cPanel → MultiPHP INI Editor, or extract the zip with File Manager.",
+            UPLOAD_ERR_NO_FILE => 'Choose a vendor.zip file first.',
+            default => 'Upload failed (error '.($file['error'] ?? '?').').',
+        }];
+    }
+
+    $zip = new ZipArchive;
+    if ($zip->open($file['tmp_name']) !== true) {
+        return ['ok' => false, 'output' => 'That file is not a valid zip.'];
+    }
+    // The zip must contain vendor/autoload.php at its root, and nothing outside vendor/.
+    if ($zip->locateName('vendor/autoload.php') === false) {
+        $zip->close();
+
+        return ['ok' => false, 'output' => 'The zip must contain a "vendor" folder with vendor/autoload.php inside.'];
+    }
+    for ($i = 0; $i < $zip->numFiles; $i++) {
+        $name = (string) $zip->getNameIndex($i);
+        if (! str_starts_with($name, 'vendor/') || str_contains($name, '..')) {
+            $zip->close();
+
+            return ['ok' => false, 'output' => "Refusing to extract: unexpected path \"{$name}\" in the zip."];
+        }
+    }
+
+    @set_time_limit(600);
+    $tmp = WN_BASE.'/storage/framework/vendor-upload-'.bin2hex(random_bytes(4));
+    if (! @mkdir($tmp, 0775, true) || ! $zip->extractTo($tmp)) {
+        $zip->close();
+
+        return ['ok' => false, 'output' => 'Could not extract the zip (check free disk space and that storage/ is writable).'];
+    }
+    $count = $zip->numFiles;
+    $zip->close();
+
+    $old = WN_BASE.'/vendor-old-'.date('YmdHis');
+    if (is_dir(WN_BASE.'/vendor') && ! @rename(WN_BASE.'/vendor', $old)) {
+        return ['ok' => false, 'output' => 'Could not move the current vendor folder aside. Check folder permissions.'];
+    }
+    if (! @rename($tmp.'/vendor', WN_BASE.'/vendor')) {
+        is_dir($old) && @rename($old, WN_BASE.'/vendor');
+
+        return ['ok' => false, 'output' => 'Could not put the new vendor folder in place; the old one was restored.'];
+    }
+    @rmdir($tmp);
+    $cleared = wn_clear_bootstrap_cache();
+    wn_log("vendor.zip installed ({$count} files)");
+
+    return ['ok' => true, 'output' => "Installed vendor/ from the zip ({$count} files).".($cleared ? ' Cleared old bootstrap cache: '.implode(', ', $cleared).'.' : '')
+        .(is_dir($old) ? ' The previous folder was kept as '.basename($old).'/ — delete it once the site works.' : '').' Now run "Update" to migrate and rebuild caches.'];
 }
 
 function wn_checks(): array
@@ -490,9 +612,31 @@ function wn_checks(): array
     $checks[] = ['APP_DEBUG off', wn_setting('APP_ENV') !== 'production' || in_array(strtolower(wn_setting('APP_DEBUG')), ['false', '0', ''], true), 'Set APP_DEBUG=false in production.'];
     $checks[] = ['public/storage link', is_link(__DIR__.'/storage') || is_dir(__DIR__.'/storage'), 'Run storage:link.'];
     $checks[] = ['Built assets (public/build)', is_file(__DIR__.'/build/manifest.json'), 'Upload public/build or run npm run build.'];
-    $checks[] = ['proc_open (for Composer)', function_exists('proc_open'), 'Optional. Without it, run Composer locally and upload vendor/.'];
+    $checks[] = ['proc_open (for Composer)', function_exists('proc_open'), 'Optional. Without it, use "Upload vendor.zip".'];
+    $unzip = function_exists('shell_exec') && trim((string) @shell_exec('command -v unzip 2>/dev/null')) !== '';
+    $checks[] = ['Composer can download zips', extension_loaded('zip') || $unzip, 'Without the zip extension or the unzip command, Composer clones every package with git, which is very slow. Enable ext-zip or use "Upload vendor.zip".'];
+    $checks[] = ['vendor/ matches composer.lock', wn_vendor_in_sync(), 'Packages are out of date: run composer install, or upload a vendor.zip built from the same composer.lock.'];
 
     return array_map(fn ($c) => ['label' => $c[0], 'ok' => (bool) $c[1], 'fix' => $c[2]], $checks);
+}
+
+/** Compare the packages composer.lock wants with those installed in vendor/. */
+function wn_vendor_in_sync(): bool
+{
+    $lock = json_decode((string) @file_get_contents(WN_BASE.'/composer.lock'), true);
+    $installed = json_decode((string) @file_get_contents(WN_BASE.'/vendor/composer/installed.json'), true);
+    if (! is_array($lock) || ! is_array($installed)) {
+        return false;
+    }
+    $want = array_column($lock['packages'] ?? [], 'version', 'name');
+    $have = array_column($installed['packages'] ?? $installed, 'version', 'name');
+    foreach ($want as $name => $version) {
+        if (($have[$name] ?? null) !== $version) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 function wn_command_list(): array
@@ -542,6 +686,23 @@ function wn_set_super_admin(string $email, string $name, string $pass): array
     return ['ok' => true, 'output' => ($created ? 'Created' : 'Updated')." super admin {$user->email}. Sign in at /super-admin."];
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with((string) ($_SERVER['CONTENT_TYPE'] ?? ''), 'multipart/form-data') && ($_POST['type'] ?? '') === 'vendor_zip') {
+    if (! $authed) {
+        wn_json(['ok' => false, 'output' => 'Your installer session ended. Reload the page and sign in again.', 'logout' => true], 401);
+    }
+    if (! hash_equals($_SESSION['wn_csrf'], (string) ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) {
+        wn_json(['ok' => false, 'output' => 'Security token mismatch. Reload the page.'], 419);
+    }
+    $_SESSION['wn_last'] = $now;
+    session_write_close();
+    try {
+        wn_json(wn_vendor_upload($_FILES['file'] ?? []));
+    } catch (Throwable $e) {
+        wn_log('error: '.$e->getMessage());
+        wn_json(['ok' => false, 'output' => $e->getMessage()]);
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_SERVER['CONTENT_TYPE'] ?? '') === 'application/json') {
     if (! $authed) {
         wn_json(['ok' => false, 'output' => 'Your installer session ended. Reload the page and sign in again.', 'logout' => true], 401);
@@ -557,6 +718,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_SERVER['CONTENT_TYPE'] ?? '') ==
         wn_json(match ($body['type'] ?? '') {
             'artisan' => wn_run_artisan((string) ($body['command'] ?? ''), (string) ($body['confirm'] ?? '')),
             'composer' => wn_run_composer((string) ($body['command'] ?? '')),
+            'composer_status' => wn_composer_status(),
             'checks' => ['ok' => true, 'checks' => wn_checks()],
             'commands' => ['ok' => true, 'commands' => wn_command_list()],
             'super_admin' => wn_set_super_admin(trim((string) ($body['email'] ?? '')), trim((string) ($body['name'] ?? '')), (string) ($body['password'] ?? '')),
@@ -706,9 +868,13 @@ $h = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
             <div class="panel">
                 <h2>Composer</h2>
                 <div class="btns">
-                    <button data-composer="install">composer install<small>--no-dev --optimize-autoloader</small></button>
+                    <button data-composer="install">composer install<small>runs in the background · 1–5 min</small></button>
                     <button data-composer="dump-autoload">composer dump-autoload<small>--optimize</small></button>
                 </div>
+                <form id="vendor-zip" class="btns" style="margin-top:.75rem">
+                    <label>Fastest: upload vendor.zip <input name="file" type="file" accept=".zip,application/zip" required></label>
+                    <button>Upload &amp; install<small>replaces vendor/ in seconds · max <?= htmlspecialchars((string) ini_get('upload_max_filesize')) ?></small></button>
+                </form>
             </div>
 
             <div class="panel">
@@ -776,6 +942,7 @@ Production prompts are answered with --force automatically; commands that delete
         span.textContent = text + '\n';
         out.appendChild(span);
         out.scrollTop = out.scrollHeight;
+        return span;
     }
 
     async function api(payload) {
@@ -915,15 +1082,48 @@ Production prompts are answered with --force automatically; commands that delete
         setBusy(true); await runArtisan(b.dataset.run); setBusy(false);
     }));
     document.querySelectorAll('[data-flow]').forEach(b => b.addEventListener('click', () => runFlow(b.dataset.flow)));
+    // Composer runs in the background; poll its log so slow installs never hit a request timeout.
+    async function followComposer() {
+        const box = write('', '');
+        while (true) {
+            await new Promise(r => setTimeout(r, 2000));
+            const s = await api({ type: 'composer_status' });
+            box.textContent = (s.output || '') + (s.running ? '\n… still running (' + (s.seconds || 0) + 's)' : '');
+            box.className = s.done && !s.ok ? 'err' : '';
+            out.scrollTop = out.scrollHeight;
+            if (!s.running) {
+                write(s.done ? (s.ok ? 'Composer finished in ' + s.seconds + 's.' : 'Composer failed (exit ' + s.exit + '). See the output above.') : 'Composer stopped without finishing (the host may have killed it). Try "Upload vendor.zip".', s.ok ? '' : 'err');
+                return;
+            }
+        }
+    }
     document.querySelectorAll('[data-composer]').forEach(b => b.addEventListener('click', async () => {
         if (busy) return;
         setBusy(true);
-        write('$ composer ' + b.dataset.composer + ' (this can take a few minutes)', 'cmd');
         const data = await api({ type: 'composer', command: b.dataset.composer });
         write(data.output, data.ok ? '' : 'err');
+        if (data.started) await followComposer();
         setBusy(false);
         loadChecks(); loadCommands();
     }));
+    document.getElementById('vendor-zip').addEventListener('submit', async e => {
+        e.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        write('Uploading vendor.zip…', 'cmd');
+        const form = new FormData(e.target);
+        form.append('type', 'vendor_zip');
+        let data;
+        try {
+            const res = await fetch('install.php', { method: 'POST', headers: { 'X-CSRF-Token': CSRF }, body: form, credentials: 'same-origin' });
+            data = await res.json().catch(() => ({ ok: false, output: 'Server error (HTTP ' + res.status + '). The file may be larger than the server allows.' }));
+        } catch (err) { data = { ok: false, output: 'Upload failed: ' + err.message }; }
+        write(data.output, data.ok ? '' : 'err');
+        if (data.logout) setTimeout(() => location.reload(), 1500);
+        if (data.ok) e.target.reset();
+        setBusy(false);
+        loadChecks(); loadCommands();
+    });
 
     document.getElementById('admin').addEventListener('submit', async e => {
         e.preventDefault();
