@@ -18,7 +18,7 @@ export const adminNav = [
     { label: 'Messaging', items: [
         { label: 'Bulk campaigns', href: '/admin/campaigns', icon: Megaphone, admin: true },
         { label: 'Message templates', href: '/admin/templates', icon: FileText, admin: true },
-        { label: 'Conversation history', href: '/admin/conversations', icon: History },
+        { label: 'Conversation history', href: '/admin/history', icon: History },
     ] },
     { label: 'WhatsApp', items: [
         { label: 'Phone numbers', href: '/admin/phone-numbers', icon: Phone, admin: true },
