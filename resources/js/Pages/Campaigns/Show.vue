@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import { Send, Pencil, Copy, Trash2, X } from 'lucide-vue-next'
 import PageHeader from '../../Components/PageHeader.vue'
@@ -15,6 +15,8 @@ import { number, dateTime } from '../../lib/format'
 
 const props = defineProps({ campaign: Object, recipients: Object, filters: Object, sendNote: Object })
 const stats = ref({ ...props.campaign })
+// After Send now / reloads the server sends fresh campaign data: use it (this also starts live polling).
+watch(() => props.campaign, (c) => { stats.value = { ...c } })
 const columns = [
     { key: 'name', label: 'Recipient' },
     { key: 'status', label: 'Status' },
