@@ -36,11 +36,15 @@ John Otieno,0722000111,
 
 ## Opt-outs (statuses)
 
-| Status | Campaigns |
+| Status | Campaigns and the API |
 |---|---|
-| **Active** | Receives campaigns. |
-| **Blocked / opted out** | Always skipped. Use this when someone asks you to stop. |
-| **Archived** | Skipped. |
+| **Active** | Receives campaigns and API messages. |
+| **Blocked / opted out** | Always skipped. Campaigns skip them and the API refuses to send to them (`422`, `errors.to = ["opted_out"]`). Use this when someone asks you to stop. |
+| **Archived** | Skipped by campaigns. |
+
+### STOP and START replies
+
+When a customer replies with just **STOP** (also *STOP ALL*, *UNSUBSCRIBE*, *OPT OUT*), WatNexus marks them **Blocked** automatically. If they later reply **START** (or *UNSTOP*, *OPT IN*), they become **Active** again. START only undoes a block that a STOP reply made: a contact you blocked yourself stays blocked. The reply still reaches your inbox and your `message.received` webhook, so your own system can record the opt-out too.
 
 Respecting opt-outs keeps your [quality rating](/docs/phone-numbers#quality-rating-messaging-tier) high.
 

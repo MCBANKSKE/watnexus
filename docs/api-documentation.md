@@ -72,6 +72,9 @@ Only delivered if the customer messaged you in the last 24 hours.
 ### POST `/messages/send-media`
 `{"to": "…", "type": "image|video|audio|document|sticker", "media_url": "https://…", "caption": "…", "filename": "invoice.pdf"}` (24-hour window applies).
 
+### Opted-out contacts
+Every send endpoint refuses a contact whose status is `blocked` with `422` → `{"success": false, "message": "This contact has opted out…", "errors": {"to": ["opted_out"]}}`. A customer who replies just **STOP** (or *UNSUBSCRIBE*, *OPT OUT*) is blocked automatically; **START** unblocks them, but only if a STOP reply blocked them.
+
 ### GET `/messages/{id}`
 Permission `messages.read`. Returns status (`queued`, `sending`, `sent`, `delivered`, `read`, `failed`), timestamps, `error` and status `history`.
 
@@ -155,7 +158,7 @@ Personalisation tokens: `{{contact.name}}`, `{{contact.first_name}}`, `{{contact
 | 403 | Key lacks the permission, or request IP not allowed |
 | 404 | Not found (or belongs to another company) |
 | 409 | Campaign state does not allow the action |
-| 422 | Validation error, or setup missing (no connected number / approved template) |
+| 422 | Validation error, setup missing (no connected number / approved template), or the contact opted out (`errors.to = ["opted_out"]`) |
 | 429 | Rate limited |
 | 502 | WhatsApp rejected the OTP message |
 

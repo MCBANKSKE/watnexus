@@ -233,4 +233,62 @@ class IntegrationApiTest extends TestCase
             $received->header('X-WatNexus-Signature')[0]
         );
     }
+
+    public function test_opted_out_contacts_are_never_messaged_through_the_api(): void
+    {
+        MessageTemplate::create([
+            'company_id' => $this->company->id, 'name' => 'order_shipped', 'category' => 'utility',
+            'language' => 'en', 'status' => 'approved', 'body' => 'Hi {{1}}, order {{2}} has shipped.',
+        ]);
+        Contact::withoutGlobalScopes()->create(['company_id' => $this->company->id, 'phone' => '254711000002', 'status' => 'blocked']);
+
+        Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.X']]])]);
+
+        $this->api('POST', '/api/v1/messages/send-template', ['to' => '+254 711 000002', 'template' => 'order_shipped', 'variables' => ['Jane', 'A-1']])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.to.0', 'opted_out');
+        $this->api('POST', '/api/v1/messages/send', ['to' => '254711000002', 'message' => 'Hi'])
+            ->assertStatus(422);
+
+        Http::assertNothingSent();
+        $this->assertSame(0, Message::withoutGlobalScopes()->count());
+    }
+
+    public function test_a_stop_reply_opts_the_contact_out_and_start_opts_them_back_in(): void
+    {
+        Http::fake(['*' => Http::response(['messages' => [['id' => 'wamid.Y']]])]);
+
+        $reply = function (string $id, string $text) {
+            $payload = json_encode(['object' => 'whatsapp_business_account', 'entry' => [[
+                'id' => 'waba-1',
+                'changes' => [[
+                    'field' => 'messages',
+                    'value' => [
+                        'metadata' => ['phone_number_id' => 'pn-1'],
+                        'contacts' => [['wa_id' => '254711000003', 'profile' => ['name' => 'Sam']]],
+                        'messages' => [['id' => $id, 'from' => '254711000003', 'type' => 'text', 'text' => ['body' => $text]]],
+                    ],
+                ]],
+            ]]]);
+
+            $this->call('POST', '/api/v1/webhooks/whatsapp', [], [], [], [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $payload, 'meta-secret'),
+            ], $payload)->assertOk();
+
+            return Contact::withoutGlobalScopes()->where('phone', '254711000003')->first();
+        };
+
+        $this->assertSame('active', $reply('wamid.S0', 'Stop by at 5 please')->status);
+        $this->assertSame('blocked', $reply('wamid.S1', ' stop. ')->status);
+
+        $this->api('POST', '/api/v1/messages/send', ['to' => '254711000003', 'message' => 'Hi'])->assertStatus(422);
+
+        $this->assertSame('active', $reply('wamid.S2', 'START')->status);
+        $this->api('POST', '/api/v1/messages/send', ['to' => '254711000003', 'message' => 'Welcome back'])->assertStatus(202);
+
+        // A block the business set by hand is not undone by START.
+        Contact::withoutGlobalScopes()->where('phone', '254711000003')->update(['status' => 'blocked', 'metadata' => null]);
+        $this->assertSame('blocked', $reply('wamid.S3', 'start')->status);
+    }
 }
