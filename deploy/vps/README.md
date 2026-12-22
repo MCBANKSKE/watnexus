@@ -32,7 +32,7 @@ To restore uploaded files afterwards: `unzip -o storage-app.zip -d /var/www/watn
 
 The script is safe to run again: steps that are already done are skipped.
 
-## 4. Switch the domain
+## 2. Switch the domain
 
 1. Test first at `http://82.180.154.66/login`.
 2. Point the domain at the VPS. Either:
