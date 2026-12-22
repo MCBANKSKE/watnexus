@@ -32,6 +32,15 @@ To restore uploaded files afterwards: `unzip -o storage-app.zip -d /var/www/watn
 
 The script is safe to run again: steps that are already done are skipped.
 
+**Sharing the VPS with another project (e.g. mcbanks):**
+- **Database:** WatNexus uses the database server that's already installed (MariaDB or MySQL) and never replaces it; apt runs with `--no-remove`.
+- **PHP:** it runs in its own PHP-FPM pool (`/run/php/watnexus.sock`).
+- **Nginx:** it adds only its own site for its domain, never the catch-all.
+- **Redis:** it uses its own databases (4 and 5) and the `watnexus_` key prefix.
+- **Real-time port:** it uses the first free port from 8080 up.
+- **Firewall:** if a firewall is already on, it only adds ports 80 and 443.
+- **Confirmation:** it lists what it found and asks you to type `yes` before changing anything.
+
 ## 2. Switch the domain
 
 1. Test first at `http://82.180.154.66/login`.
