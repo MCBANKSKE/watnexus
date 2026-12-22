@@ -23,11 +23,11 @@ class TeamInvitationNotification extends Notification
         $role = TeamService::ROLES[$this->invitation->role] ?? 'Agent';
 
         return (new MailMessage)
-            ->subject("You're invited to join {$company} on ".config('app.name'))
-            ->greeting($this->invitation->name ? "Hi {$this->invitation->name}," : 'Hi,')
-            ->line(($inviter ? "{$inviter} has" : 'You have been').
-                " invited you to join **{$company}** on ".config('app.name')." as **{$role}**, to reply to customers on WhatsApp together.")
+            ->subject(($inviter ? "{$inviter} invited you" : "You're invited")." to join {$company} on WatNexus")
+            ->greeting($this->invitation->name ? "Hi {$this->invitation->name}, you're invited" : "You're invited to {$company}")
+            ->line(($inviter ? "**{$inviter}** has" : 'You have been').
+                " invited you to join **{$company}** on WatNexus as **{$role}**, so you can answer customers on WhatsApp together from one shared inbox.")
             ->action('Accept invitation', route('team.invitations.show', $this->token))
-            ->line('This invitation expires on '.$this->invitation->expires_at->format('j M Y').'. If you weren\'t expecting it, you can ignore this email.');
+            ->line('The invitation is valid until '.$this->invitation->expires_at->format('j F Y').'. Not expecting it? You can safely ignore this email.');
     }
 }

@@ -7,8 +7,10 @@ use App\Models\Message;
 use App\Support\ApiResponse;
 use App\Support\CompanyContext;
 use App\Support\Realtime\Live;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
@@ -31,6 +33,22 @@ class AppServiceProvider extends ServiceProvider
 
         $this->configureRateLimiting();
         $this->configureLiveUpdates();
+        $this->configureEmails();
+    }
+
+    /** WatNexus wording for Laravel's built-in emails (the layout lives in resources/views/vendor/mail). */
+    protected function configureEmails(): void
+    {
+        VerifyEmail::toMailUsing(function ($notifiable, string $url) {
+            $first = trim(strtok((string) ($notifiable->name ?? ''), ' ') ?: '');
+
+            return (new MailMessage)
+                ->subject('Confirm your email to start using WatNexus')
+                ->greeting($first !== '' ? "Welcome to WatNexus, {$first}!" : 'Welcome to WatNexus!')
+                ->line('You\'re one step away from replying to your customers on WhatsApp with your whole team. Please confirm that this is your email address.')
+                ->action('Confirm my email', $url)
+                ->line('This link expires in '.config('auth.verification.expire', 60).' minutes. If you didn\'t create a WatNexus account, you can ignore this email.');
+        });
     }
 
     /**
