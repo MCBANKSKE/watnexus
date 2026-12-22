@@ -13,6 +13,8 @@
 
             @if (session('status') === 'verification-link-sent')
                 <div class="alert alert--success">A new verification link has been sent to your email address.</div>
+            @elseif (session('status') === 'verification-link-failed')
+                <div class="alert alert--error">Your account is ready, but we couldn't send the verification email right now. Try "Resend verification email" in a few minutes, or contact support.</div>
             @endif
 
             <div class="auth-card__actions">

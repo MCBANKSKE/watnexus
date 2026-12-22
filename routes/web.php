@@ -14,6 +14,7 @@ use App\Http\Controllers\SeoController;
 use App\Http\Controllers\TeamInvitationController;
 use App\Http\Controllers\WhatsApp\WhatsAppAuthController;
 use App\Http\Controllers\WhatsAppOAuthController;
+use App\Support\VerificationMail;
 use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -71,9 +72,7 @@ Route::get('/email/verify/{id}/{hash}', function (EmailVerificationRequest $requ
 })->middleware(['auth', 'signed'])->name('verification.verify');
 
 Route::post('/email/verification-notification', function (Request $request) {
-    $request->user()->sendEmailVerificationNotification();
-
-    return back()->with('status', 'verification-link-sent');
+    return back()->with('status', VerificationMail::send($request->user()));
 })->middleware(['auth', 'throttle:6,1'])->name('verification.send');
 
 // Guest routes
