@@ -271,7 +271,7 @@ class SetupChecker
     }
 
     /** The webhook fields WatNexus needs, including the WhatsApp Business app (coexistence) ones. */
-    public const WEBHOOK_FIELDS = ['messages', 'message_template_status_update', 'history', 'smb_app_state_sync', 'smb_message_echoes'];
+    public const WEBHOOK_FIELDS = ['messages', 'message_template_status_update', 'history', 'smb_app_state_sync', 'smb_message_echoes', 'calls'];
 
     protected function checkWebhookFields(string $base, string $appId, string $secret): void
     {
@@ -294,8 +294,8 @@ class SetupChecker
             'Meta webhook fields subscribed ('.implode(', ', self::WEBHOOK_FIELDS).')',
             $subscription === null
                 ? 'No WhatsApp webhook is set up on the Meta app. In Meta → WhatsApp → Configuration, set the callback URL and subscribe to: '.implode(', ', self::WEBHOOK_FIELDS)
-                : 'Not subscribed: '.implode(', ', $missing).'. In Meta → WhatsApp → Configuration → Webhook fields, click Subscribe next to each. (history, smb_app_state_sync and smb_message_echoes are needed to import chats, contacts and phone-app messages for QR-connected numbers.)',
-            warnOnly: $subscription !== null && array_diff($missing, ['history', 'smb_app_state_sync', 'smb_message_echoes']) === [],
+                : 'Not subscribed: '.implode(', ', $missing).'. In Meta → WhatsApp → Configuration → Webhook fields, click Subscribe next to each. (history, smb_app_state_sync and smb_message_echoes are needed to import chats, contacts and phone-app messages for QR-connected numbers; calls is needed for WhatsApp voice calls.)',
+            warnOnly: $subscription !== null && array_diff($missing, ['history', 'smb_app_state_sync', 'smb_message_echoes', 'calls']) === [],
         );
     }
 

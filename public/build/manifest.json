@@ -1,6 +1,32 @@
 {
+  "_Stat--J7yEusO.js": {
+    "file": "assets/Stat--J7yEusO.js",
+    "name": "Stat",
+    "imports": [
+      "resources/js/inertia.js",
+      "_arrow-left-DsSC7Lwd.js"
+    ]
+  },
+  "_arrow-left-DsSC7Lwd.js": {
+    "file": "assets/arrow-left-DsSC7Lwd.js",
+    "name": "arrow-left",
+    "imports": [
+      "resources/js/inertia.js"
+    ]
+  },
+  "_preload-helper-I4rgV-VL.js": {
+    "file": "assets/preload-helper-I4rgV-VL.js",
+    "name": "preload-helper"
+  },
+  "_search-C3aOSvpB.js": {
+    "file": "assets/search-C3aOSvpB.js",
+    "name": "search",
+    "imports": [
+      "resources/js/inertia.js"
+    ]
+  },
   "resources/css/app.css": {
-    "file": "assets/app-C-cSZwkV.css",
+    "file": "assets/app-Ch15dWHs.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -17,17 +43,65 @@
       "site.css"
     ]
   },
-  "resources/js/app.js": {
-    "file": "assets/app-DUr89oQr.js",
-    "name": "app",
-    "src": "resources/js/app.js",
-    "isEntry": true
+  "resources/js/Pages/Calls/Index.vue": {
+    "file": "assets/Index-CXG6WSfr.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Calls/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/inertia.js",
+      "_Stat--J7yEusO.js",
+      "_search-C3aOSvpB.js",
+      "_preload-helper-I4rgV-VL.js",
+      "_arrow-left-DsSC7Lwd.js"
+    ]
+  },
+  "resources/js/Pages/Chat.vue": {
+    "file": "assets/Chat-vC1-SPb7.js",
+    "name": "Chat",
+    "src": "resources/js/Pages/Chat.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/inertia.js",
+      "_search-C3aOSvpB.js",
+      "_arrow-left-DsSC7Lwd.js",
+      "_preload-helper-I4rgV-VL.js"
+    ]
+  },
+  "resources/js/Pages/Dashboard.vue": {
+    "file": "assets/Dashboard-DOjyEocu.js",
+    "name": "Dashboard",
+    "src": "resources/js/Pages/Dashboard.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/inertia.js",
+      "_Stat--J7yEusO.js",
+      "_preload-helper-I4rgV-VL.js",
+      "_arrow-left-DsSC7Lwd.js"
+    ]
+  },
+  "resources/js/inertia.js": {
+    "file": "assets/inertia-BEuiJjrR.js",
+    "name": "inertia",
+    "src": "resources/js/inertia.js",
+    "isEntry": true,
+    "imports": [
+      "_preload-helper-I4rgV-VL.js"
+    ],
+    "dynamicImports": [
+      "resources/js/Pages/Calls/Index.vue",
+      "resources/js/Pages/Chat.vue",
+      "resources/js/Pages/Dashboard.vue"
+    ]
   },
   "resources/js/site.js": {
-    "file": "assets/site-CFV2jj4A.js",
+    "file": "assets/site-nhihuALs.js",
     "name": "site",
     "src": "resources/js/site.js",
     "isEntry": true,
+    "imports": [
+      "_preload-helper-I4rgV-VL.js"
+    ],
     "dynamicImports": [
       "resources/js/site/hero-scene.js"
     ]

@@ -173,3 +173,6 @@ Route::prefix('whatsapp')->group(function () {
     Route::get('/oauth/callback', [WhatsAppOAuthController::class, 'callback'])
         ->name('whatsapp.oauth.callback');
 });
+
+require __DIR__.'/panel.php';
+require __DIR__.'/super-admin.php';

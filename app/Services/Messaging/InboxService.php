@@ -162,6 +162,7 @@ class InboxService
             ->update(['read_at' => now()]);
 
         $conversation->forceFill(['unread_count' => 0])->saveQuietly();
+        \App\Support\Realtime\Live::inbox($conversation->company_id, $conversation->id, 'read');
     }
 
     /**

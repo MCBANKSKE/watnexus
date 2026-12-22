@@ -104,9 +104,18 @@ class ProcessWebhookEventJob implements ShouldQueue
             return;
         }
 
+        // WhatsApp voice calls (Business Calling API).
+        if (! empty($value['calls'])) {
+            app(\App\Services\WhatsApp\Calling\CallService::class)->handleWebhook($value);
+
+            return;
+        }
+
         if (! empty($value['statuses'])) {
             foreach ($value['statuses'] as $status) {
-                $this->handleStatusUpdate($status, $statusService);
+                ($status['type'] ?? null) === 'call'
+                    ? app(\App\Services\WhatsApp\Calling\CallService::class)->handleStatus($status)
+                    : $this->handleStatusUpdate($status, $statusService);
             }
         }
 
@@ -201,6 +210,7 @@ class ProcessWebhookEventJob implements ShouldQueue
         }
 
         $this->applyOptOutKeyword($conversation->contact_id, $message);
+        $this->applyCallPermission($conversation->contact_id, $inbound);
 
         ForwardEventToCompanyWebhookJob::dispatchFor($message, 'message.received');
 
@@ -247,6 +257,31 @@ class ProcessWebhookEventJob implements ShouldQueue
             unset($metadata['opted_out_by'], $metadata['opted_out_at']);
             $contact->forceFill(['status' => 'active', 'metadata' => $metadata])->save();
         }
+    }
+
+    /** The customer answered "allow calls?" — remember it (WhatsApp lets us call for 7 days, or always). */
+    protected function applyCallPermission(int $contactId, array $inbound): void
+    {
+        $reply = $inbound['interactive']['call_permission_reply'] ?? null;
+
+        if (($inbound['interactive']['type'] ?? null) !== 'call_permission_reply' || ! $reply) {
+            return;
+        }
+
+        $contact = Contact::withoutGlobalScopes()->find($contactId);
+
+        if (! $contact) {
+            return;
+        }
+
+        $metadata = $contact->metadata ?? [];
+        $metadata['call_permission'] = [
+            'response' => $reply['response'] ?? null,
+            'permanent' => (bool) ($reply['is_permanent'] ?? false),
+            'expires_at' => isset($reply['expiration_timestamp']) ? \Illuminate\Support\Carbon::createFromTimestamp((int) $reply['expiration_timestamp'])->toIso8601String() : null,
+            'at' => now()->toIso8601String(),
+        ];
+        $contact->forceFill(['metadata' => $metadata])->save();
     }
 
     protected function phoneNumber(array $value): ?WhatsAppPhoneNumber
@@ -323,7 +358,9 @@ class ProcessWebhookEventJob implements ShouldQueue
             'button' => $inbound['button']['text'] ?? null,
             'interactive' => $inbound['interactive']['button_reply']['title']
                 ?? $inbound['interactive']['list_reply']['title']
-                ?? null,
+                ?? (($inbound['interactive']['type'] ?? null) === 'call_permission_reply'
+                    ? (($inbound['interactive']['call_permission_reply']['response'] ?? '') === 'accept' ? '✅ Allowed calls' : '❌ Declined calls')
+                    : null),
             default => null,
         };
     }

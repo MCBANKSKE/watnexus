@@ -28,6 +28,26 @@ class AppServiceProvider extends ServiceProvider
         config(['livewire.temporary_file_upload.rules' => ['required', 'file', 'max:16384']]);
 
         $this->configureRateLimiting();
+        $this->configureLiveUpdates();
+    }
+
+    /**
+     * Open chat screens update instantly when messages arrive, are sent or
+     * change status. Campaign sends are left out (thousands at once); their
+     * chats refresh on the next poll.
+     */
+    protected function configureLiveUpdates(): void
+    {
+        $push = function (\App\Models\Message $message) {
+            if (empty($message->metadata['campaign_id'])) {
+                \App\Support\Realtime\Live::inbox($message->company_id, $message->conversation_id);
+            }
+        };
+
+        \App\Models\Message::created($push);
+        \App\Models\Message::updated(fn ($m) => $m->wasChanged(['status', 'read_at']) ? $push($m) : null);
+        \App\Models\Conversation::updated(fn ($c) => $c->wasChanged(['status', 'unread_count', 'assigned_to'])
+            ? \App\Support\Realtime\Live::inbox($c->company_id, $c->id, 'conversation') : null);
     }
 
     /**
