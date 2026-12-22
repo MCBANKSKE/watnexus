@@ -35,6 +35,7 @@ class ContactListController extends Controller
         $filters = $request->only('search');
 
         return Inertia::render('ContactLists/Show', [
+            'google' => ['enabled' => GoogleContactsController::enabled(), 'review' => GoogleContactsController::review(request())],
             'list' => static::row($contactList->loadCount('contacts')),
             'contacts' => $contactList->contacts()
                 ->when($filters['search'] ?? null, function ($q, $s) {

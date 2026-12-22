@@ -18,11 +18,11 @@ use RuntimeException;
  */
 class ContactImportService
 {
-    protected const PHONE_HEADERS = ['phone', 'phone number', 'phone_number', 'mobile', 'msisdn', 'number', 'whatsapp', 'whatsapp number', 'tel', 'telephone'];
+    protected const PHONE_HEADERS = ['phone', 'phone number', 'phone_number', 'mobile', 'msisdn', 'number', 'whatsapp', 'whatsapp number', 'tel', 'telephone', 'phone 1 - value', 'mobile phone', 'primary phone'];
 
-    protected const NAME_HEADERS = ['name', 'full name', 'full_name', 'contact', 'customer', 'first name', 'first_name'];
+    protected const NAME_HEADERS = ['name', 'full name', 'full_name', 'contact', 'customer', 'first name', 'first_name', 'given name', 'display name'];
 
-    protected const EMAIL_HEADERS = ['email', 'e-mail', 'email address'];
+    protected const EMAIL_HEADERS = ['email', 'e-mail', 'email address', 'e-mail 1 - value', 'e-mail address'];
 
     /**
      * @return array{created: int, updated: int, skipped: int, errors: array<int, string>}
@@ -64,7 +64,9 @@ class ContactImportService
                     }
                 }
 
-                $phone = Phone::normalize($row[$columns['phone']] ?? '', $defaultCountryCode);
+                // Google Contacts exports put several numbers in one cell: "+254 7.. ::: +254 7..".
+                $rawPhone = trim(explode(':::', $row[$columns['phone']] ?? '')[0]);
+                $phone = Phone::normalize($rawPhone, $defaultCountryCode);
 
                 if (! Phone::isValid($phone)) {
                     $result['skipped']++;
@@ -76,9 +78,9 @@ class ContactImportService
                 }
 
                 $attributes = array_filter([
-                    'name' => $columns['name'] !== null ? ($row[$columns['name']] ?? null) : null,
-                    'email' => $columns['email'] !== null && filter_var($row[$columns['email']] ?? '', FILTER_VALIDATE_EMAIL)
-                        ? $row[$columns['email']]
+                    'name' => trim(($columns['name'] !== null ? ($row[$columns['name']] ?? '') : '').' '.($columns['last_name'] !== null ? ($row[$columns['last_name']] ?? '') : '')) ?: null,
+                    'email' => $columns['email'] !== null && filter_var($email = trim(explode(':::', $row[$columns['email']] ?? '')[0]), FILTER_VALIDATE_EMAIL)
+                        ? $email
                         : null,
                 ]);
 
@@ -125,7 +127,30 @@ class ContactImportService
     }
 
     /**
-     * @return array{header: bool, phone: int, name: int|null, email: int|null}
+     * Import rows that are already parsed (e.g. from Google Contacts).
+     *
+     * @param  iterable<array{phone: string, name: ?string, email: ?string}>  $rows
+     * @return array{created: int, updated: int, skipped: int, errors: array<int, string>}
+     */
+    public function importRows(Company $company, iterable $rows, ?ContactList $list = null, ?string $defaultCountryCode = null): array
+    {
+        $path = tempnam(sys_get_temp_dir(), 'contacts');
+        $handle = fopen($path, 'w');
+        fputcsv($handle, ['phone', 'name', 'email']);
+        foreach ($rows as $row) {
+            fputcsv($handle, [$row['phone'] ?? '', $row['name'] ?? '', $row['email'] ?? '']);
+        }
+        fclose($handle);
+
+        try {
+            return $this->import($company, $path, $list, $defaultCountryCode);
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    /**
+     * @return array{header: bool, phone: int, name: int|null, email: int|null, last_name: int|null}
      */
     protected function detectColumns(array $row): array
     {
@@ -143,11 +168,14 @@ class ContactImportService
                 'phone' => $phone,
                 'name' => $name === false ? null : $name,
                 'email' => $email === false ? null : $email,
+                // Only join a surname onto a first-name column, never onto a full "name".
+                'last_name' => $name !== false && in_array($lower[$name], ['first name', 'first_name', 'given name'], true)
+                    && ($last = $find(['last name', 'last_name', 'surname', 'family name'])) !== false ? $last : null,
             ];
         }
 
         // No header: phone, name, email.
-        return ['header' => false, 'phone' => 0, 'name' => 1, 'email' => 2];
+        return ['header' => false, 'phone' => 0, 'name' => 1, 'email' => 2, 'last_name' => null];
     }
 
     protected function delimiter(string $path): string

@@ -13,7 +13,7 @@ import { confirm } from '../../lib/confirm'
 import { http } from '../../lib/http'
 import { number } from '../../lib/format'
 
-const props = defineProps({ list: Object, contacts: Object, filters: Object, countries: Array })
+const props = defineProps({ list: Object, contacts: Object, filters: Object, countries: Array, google: Object })
 const selected = ref([])
 const editing = ref(false)
 const importing = ref(false)
@@ -47,7 +47,7 @@ async function destroy() {
     <PageHeader :title="list.name" :description="list.description || `${number(list.contacts_count)} contacts`" back="/admin/contact-lists">
         <Btn variant="ghost" :icon="Pencil" @click="editing = true">Edit</Btn>
         <Btn variant="ghost" :icon="Trash2" class="text-red-600" @click="destroy">Delete</Btn>
-        <Btn variant="secondary" :icon="Upload" @click="importing = true">Import CSV</Btn>
+        <Btn variant="secondary" :icon="Upload" @click="importing = true">Import</Btn>
         <Btn :icon="Plus" @click="openAdd">Add contacts</Btn>
     </PageHeader>
 
@@ -78,5 +78,5 @@ async function destroy() {
         <template #footer><Btn variant="secondary" @click="adding = false">Cancel</Btn><Btn :disabled="!picked.length" @click="addPicked">Add {{ picked.length || '' }}</Btn></template>
     </Modal>
 
-    <ImportContacts :show="importing" :countries="countries" :lists="[]" :list-id="list.id" @close="importing = false" />
+    <ImportContacts :show="importing" :countries="countries" :lists="[]" :list-id="list.id" :google="google" @close="importing = false" />
 </template>

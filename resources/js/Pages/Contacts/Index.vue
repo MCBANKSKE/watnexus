@@ -12,7 +12,7 @@ import { http, errorMessage } from '../../lib/http'
 import { toast } from '../../lib/toast'
 import { number } from '../../lib/format'
 
-const props = defineProps({ contacts: Object, filters: Object, lists: Array, countries: Array, total: Number })
+const props = defineProps({ contacts: Object, filters: Object, lists: Array, countries: Array, total: Number, google: Object })
 const selected = ref([])
 const importing = ref(false)
 const bulkList = ref(null)
@@ -44,7 +44,7 @@ async function chat(row) {
 <template>
     <Head title="Contacts" />
     <PageHeader title="Contacts" :description="`${number(total)} customers you can message on WhatsApp.`">
-        <Btn variant="secondary" :icon="Upload" @click="importing = true">Import CSV</Btn>
+        <Btn variant="secondary" :icon="Upload" @click="importing = true">Import</Btn>
         <Btn href="/admin/contacts/create" :icon="Plus">New contact</Btn>
     </PageHeader>
 
@@ -76,5 +76,5 @@ async function chat(row) {
         </template>
     </DataTable>
 
-    <ImportContacts :show="importing" :countries="countries" :lists="lists" @close="importing = false" />
+    <ImportContacts :show="importing" :countries="countries" :lists="lists" :google="google" @close="importing = false" />
 </template>

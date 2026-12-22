@@ -40,6 +40,7 @@ class ContactController extends Controller
             'contacts' => $contacts,
             'filters' => $filters,
             'lists' => ContactList::query()->orderBy('name')->get(['id', 'name']),
+            'google' => ['enabled' => GoogleContactsController::enabled(), 'review' => GoogleContactsController::review(request())],
             'countries' => static::countries(),
             'total' => Contact::query()->count(),
         ]);
