@@ -34,14 +34,14 @@ class SubscriptionReminder extends Notification
             ->subject($this->kind === 'ending'
                 ? "Your WatNexus {$what} ends on {$ends}"
                 : "Your WatNexus {$what} has ended")
-            ->greeting('Hello '.($notifiable->name ?? '').'!')
+            ->greeting($this->kind === 'ending' ? "Your {$what} ends soon" : "Your {$what} has ended")
             ->line($this->kind === 'ending'
-                ? "The {$what} for {$this->company->name} ends on {$ends}. Pay now to keep sending messages without interruption."
-                : "The {$what} for {$this->company->name} has ended, so WatNexus can't send messages for you until you pay. Your contacts, chats and templates are safe.")
-            ->action('Pay with M-Pesa', url('/admin/billing'));
+                ? 'Hi '.trim(strtok((string) ($notifiable->name ?? ''), ' ') ?: 'there').", the {$what} for **{$this->company->name}** ends on **{$ends}**. Renew now and your team keeps sending messages without a break."
+                : 'Hi '.trim(strtok((string) ($notifiable->name ?? ''), ' ') ?: 'there').", the {$what} for **{$this->company->name}** has ended, so WatNexus has paused sending messages for you. Incoming messages still arrive, and your contacts, chats and templates are safe.")
+            ->action($this->kind === 'ending' ? 'Renew with M-Pesa' : 'Pay and resume sending', url('/admin/billing'));
 
         if ($paybill = config('services.mpesa.shortcode')) {
-            $mail->line("Or pay from the M-Pesa menu: Lipa na M-Pesa → Pay Bill → Business number {$paybill} → Account number {$this->company->billing_account}. Payments are matched automatically.");
+            $mail->line("**Prefer the M-Pesa menu?** Lipa na M-Pesa → Pay Bill → Business number **{$paybill}** → Account number **{$this->company->billing_account}**. Payments are matched to your account automatically.");
         }
 
         return $mail;

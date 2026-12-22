@@ -15,12 +15,11 @@ class CustomResetPassword extends ResetPassword
         $expire = config('auth.passwords.'.config('auth.defaults.passwords', 'users').'.expire', 60);
 
         return (new MailMessage)
-            ->subject('Reset your '.config('app.name', 'WatNexus').' password')
-            ->greeting('Hello!')
-            ->line('You are receiving this email because we received a password reset request for your account.')
-            ->action('Reset Password', $this->resetUrl($notifiable))
-            ->line('This password reset link will expire in '.$expire.' minutes.')
-            ->line('If you did not request a password reset, no further action is required.');
+            ->subject('Reset your WatNexus password')
+            ->greeting('Reset your password')
+            ->line('We received a request to reset the password for the WatNexus account '.($notifiable->email ? '**'.$notifiable->email.'**' : '').'. Choose a new one with the button below.')
+            ->action('Choose a new password', $this->resetUrl($notifiable))
+            ->line('The link works for '.$expire.' minutes. If you didn\'t ask for this, ignore this email: your password stays the same.');
     }
 
     /**
