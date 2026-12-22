@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Conversation extends Model
 {
-    use \App\Models\Concerns\BelongsToCompany, HasFactory;
+    use BelongsToCompany, HasFactory;
 
     protected $fillable = [
         'company_id',
@@ -85,6 +86,13 @@ class Conversation extends Model
 
     public function updateLastMessage(Message $message): void
     {
+        // An older message arriving late (history import, delayed webhook) must not
+        // replace the preview of a newer one.
+        $at = $message->created_at ?? now();
+        if ($this->last_message_at && $at->lt($this->last_message_at)) {
+            return;
+        }
+
         $this->update([
             'last_message' => static::previewFor($message),
             'last_message_at' => $message->created_at ?? now(),

@@ -5,14 +5,18 @@ namespace App\Jobs;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Models\MessageTemplate;
 use App\Models\WebhookEvent;
 use App\Models\WhatsAppPhoneNumber;
 use App\Services\Messaging\MessageStatusService;
+use App\Services\WhatsApp\Calling\CallService;
+use App\Services\WhatsApp\Coexistence\CoexistenceSyncService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -92,7 +96,7 @@ class ProcessWebhookEventJob implements ShouldQueue
     {
         // WhatsApp Business app (coexistence): chat history, contacts, messages sent from the phone.
         if (isset($value['history']) || isset($value['state_sync']) || isset($value['message_echoes'])) {
-            app(\App\Services\WhatsApp\Coexistence\CoexistenceSyncService::class)->handle($value);
+            app(CoexistenceSyncService::class)->handle($value);
 
             return;
         }
@@ -106,7 +110,7 @@ class ProcessWebhookEventJob implements ShouldQueue
 
         // WhatsApp voice calls (Business Calling API).
         if (! empty($value['calls'])) {
-            app(\App\Services\WhatsApp\Calling\CallService::class)->handleWebhook($value);
+            app(CallService::class)->handleWebhook($value);
 
             return;
         }
@@ -114,7 +118,7 @@ class ProcessWebhookEventJob implements ShouldQueue
         if (! empty($value['statuses'])) {
             foreach ($value['statuses'] as $status) {
                 ($status['type'] ?? null) === 'call'
-                    ? app(\App\Services\WhatsApp\Calling\CallService::class)->handleStatus($status)
+                    ? app(CallService::class)->handleStatus($status)
                     : $this->handleStatusUpdate($status, $statusService);
             }
         }
@@ -187,7 +191,14 @@ class ProcessWebhookEventJob implements ShouldQueue
             Contact::withoutGlobalScopes()->whereKey($conversation->contact_id)->update(['whatsapp_name' => $profileName]);
         }
 
-        $message = Message::withoutGlobalScopes()->firstOrCreate(
+        // Use the time the customer sent it, not when we processed it: after an outage,
+        // a lapsed plan or a suspension the inbox keeps the same order as the phone,
+        // and the 24-hour reply window is counted the way Meta counts it.
+        $sentAt = isset($inbound['timestamp']) && is_numeric($inbound['timestamp'])
+            ? Carbon::createFromTimestamp((int) $inbound['timestamp'])->min(now())
+            : now();
+
+        $message = Message::withoutGlobalScopes()->firstOrNew(
             ['whatsapp_message_id' => $inbound['id'] ?? null],
             [
                 'company_id' => $phoneNumber->company_id,
@@ -200,10 +211,15 @@ class ProcessWebhookEventJob implements ShouldQueue
                 'body' => $this->inboundBody($inbound),
                 'media_type' => $inbound[$this->inboundType($inbound)]['mime_type'] ?? null,
                 'media_filename' => $inbound['document']['filename'] ?? null,
-                'delivered_at' => now(),
+                'delivered_at' => $sentAt,
                 'metadata' => $inbound,
             ]
         );
+
+        if (! $message->exists) {
+            $message->created_at = $sentAt;
+            $message->save();
+        }
 
         if (! $message->wasRecentlyCreated) {
             return;
@@ -214,12 +230,12 @@ class ProcessWebhookEventJob implements ShouldQueue
 
         ForwardEventToCompanyWebhookJob::dispatchFor($message, 'message.received');
 
-        $conversation->updateQuietly([
+        $newest = ! $conversation->last_message_at || $sentAt->gte($conversation->last_message_at);
+        $conversation->updateQuietly(array_merge(['unread_count' => $conversation->unread_count + 1], $newest ? [
             'last_message' => Conversation::previewFor($message),
-            'last_message_at' => now(),
+            'last_message_at' => $sentAt,
             'last_message_direction' => 'inbound',
-            'unread_count' => $conversation->unread_count + 1,
-        ]);
+        ] : []));
     }
 
     /** Replies that opt a contact out of, or back in to, the business's messages. */
@@ -278,7 +294,7 @@ class ProcessWebhookEventJob implements ShouldQueue
         $metadata['call_permission'] = [
             'response' => $reply['response'] ?? null,
             'permanent' => (bool) ($reply['is_permanent'] ?? false),
-            'expires_at' => isset($reply['expiration_timestamp']) ? \Illuminate\Support\Carbon::createFromTimestamp((int) $reply['expiration_timestamp'])->toIso8601String() : null,
+            'expires_at' => isset($reply['expiration_timestamp']) ? Carbon::createFromTimestamp((int) $reply['expiration_timestamp'])->toIso8601String() : null,
             'at' => now()->toIso8601String(),
         ];
         $contact->forceFill(['metadata' => $metadata])->save();
@@ -380,7 +396,7 @@ class ProcessWebhookEventJob implements ShouldQueue
             default => 'pending',
         };
 
-        \App\Models\MessageTemplate::withoutGlobalScopes()
+        MessageTemplate::withoutGlobalScopes()
             ->where('whatsapp_template_id', (string) $value['message_template_id'])
             ->update([
                 'status' => $status,
