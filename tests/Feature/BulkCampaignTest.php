@@ -14,6 +14,7 @@ use App\Models\WebhookEvent;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppPhoneNumber;
 use App\Services\ApiKey\ApiKeyService;
+use App\Services\Campaign\SendCampaignService;
 use App\Services\Contacts\ContactImportService;
 use App\Support\CompanyContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -148,7 +149,7 @@ class BulkCampaignTest extends TestCase
         ]);
         $campaign->contacts()->attach($contact->id);
 
-        app(\App\Services\Campaign\SendCampaignService::class)->handle($campaign);
+        app(SendCampaignService::class)->handle($campaign);
 
         $campaign->refresh();
         $this->assertSame(1, $campaign->failed_count);
@@ -167,7 +168,7 @@ class BulkCampaignTest extends TestCase
         $campaign->contacts()->attach($contact->id);
 
         $this->expectExceptionMessage('needs 2 body variable(s)');
-        app(\App\Services\Campaign\SendCampaignService::class)->handle($campaign);
+        app(SendCampaignService::class)->handle($campaign);
     }
 
     public function test_scheduled_campaigns_are_sent_when_due(): void
@@ -213,7 +214,8 @@ class BulkCampaignTest extends TestCase
 
     public function test_import_window_shows_the_sample(): void
     {
-        $html = \App\Filament\Actions\ImportContactsAction::make()->getModalContent()->render();
+        // Step 1 of the import dialog is the sample download.
+        $html = file_get_contents(resource_path('js/Components/ImportContacts.vue'));
 
         $this->assertStringContainsString('Download sample CSV', $html);
         $this->assertStringContainsString('samples/watnexus-contacts-sample.csv', $html);

@@ -14,7 +14,7 @@
 <body class="@yield('body-class')">
     <a class="sr-only" href="#main">Skip to content</a>
     @if (session()->has(\App\Services\Admin\ImpersonationService::SESSION_KEY))
-        @include('filament.impersonation-banner')
+        @include('partials.impersonation-banner')
     @endif
 
     <header class="site-header">

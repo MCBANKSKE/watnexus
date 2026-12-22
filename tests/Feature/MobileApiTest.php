@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\Chat;
 use App\Jobs\SendWhatsAppMessageJob;
 use App\Models\Campaign;
 use App\Models\Company;
@@ -14,13 +13,12 @@ use App\Models\MessageTemplate;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppPhoneNumber;
-use Filament\Facades\Filament;
+use App\Services\Billing\BillingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
-use Livewire\Livewire;
 use Tests\TestCase;
 
 class MobileApiTest extends TestCase
@@ -320,28 +318,18 @@ class MobileApiTest extends TestCase
 
     public function test_web_inbox_can_filter_by_number(): void
     {
-        Filament::setCurrentPanel('admin');
         $this->chat($this->sales, 'Jane', '254711000001');
         $this->chat($this->support, 'Otieno', '254711000002');
 
-        Livewire::actingAs($this->admin)
-            ->test(Chat::class)
-            ->set('filter', 'all')
-            ->assertSee('All numbers')
-            ->assertSee('Jane')
-            ->assertSee('Otieno')
-            ->call('setNumber', $this->support->id)
-            ->assertSet('numberId', $this->support->id)
-            ->assertSee('Otieno')
-            ->assertDontSee('Jane')
-            ->call('setNumber', null)
-            ->assertSee('Jane');
+        $this->actingAs($this->admin)->get('/admin/chat')->assertInertia(fn ($page) => $page->has('numbers', 2));
+        $this->actingAs($this->admin)->getJson('/admin/chat/conversations')->assertJsonFragment(['name' => 'Jane'])->assertJsonFragment(['name' => 'Otieno']);
+        $this->actingAs($this->admin)->getJson('/admin/chat/conversations?number='.$this->support->id)->assertJsonFragment(['name' => 'Otieno'])->assertJsonMissing(['name' => 'Jane']);
     }
 
     public function test_phone_contacts_sync_adds_new_numbers_without_overwriting_names(): void
     {
-        \App\Models\Contact::create(['company_id' => $this->company->id, 'name' => 'Amina (VIP)', 'phone' => '254712345678', 'status' => 'active']);
-        \App\Models\Contact::create(['company_id' => $this->company->id, 'name' => null, 'phone' => '254733912450', 'status' => 'active']);
+        Contact::create(['company_id' => $this->company->id, 'name' => 'Amina (VIP)', 'phone' => '254712345678', 'status' => 'active']);
+        Contact::create(['company_id' => $this->company->id, 'name' => null, 'phone' => '254733912450', 'status' => 'active']);
 
         $this->postJson('/api/mobile/v1/contacts/sync', ['country' => 'KE', 'contacts' => [
             ['name' => 'Amina Wanjiru', 'phone' => '0712 345 678'],
@@ -365,7 +353,7 @@ class MobileApiTest extends TestCase
 
     public function test_phone_contacts_sync_respects_the_plan_contact_limit(): void
     {
-        $this->partialMock(\App\Services\Billing\BillingService::class, fn ($mock) => $mock->shouldReceive('usage')->andReturn([
+        $this->partialMock(BillingService::class, fn ($mock) => $mock->shouldReceive('usage')->andReturn([
             'contacts' => ['label' => 'Contacts', 'used' => 9, 'limit' => 10],
         ]));
 

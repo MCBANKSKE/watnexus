@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Company;
 use App\Models\Message;
+use Illuminate\Support\Carbon;
 
 /**
  * Whether the current company has set up Meta billing for its WhatsApp
@@ -58,7 +59,7 @@ class MetaBilling
         $confirmed = data_get(static::company()?->settings, 'meta_payment_method_confirmed_at');
 
         // Failures from before the company said it fixed billing no longer count.
-        if ($confirmed && ($confirmedAt = \Illuminate\Support\Carbon::parse($confirmed))->greaterThan($since)) {
+        if ($confirmed && ($confirmedAt = Carbon::parse($confirmed))->greaterThan($since)) {
             $since = $confirmedAt;
         }
 
@@ -80,16 +81,6 @@ class MetaBilling
             return;
         }
 
-        \Filament\Notifications\Notification::make()
-            ->title('Next: add a payment method in Meta')
-            ->body('Meta bills your WhatsApp account directly for campaigns, OTPs and alerts. Add a card now so your first campaign doesn\'t fail. Replies within 24 hours are free.')
-            ->icon('heroicon-o-credit-card')
-            ->warning()
-            ->persistent()
-            ->actions([
-                \Filament\Actions\Action::make('billing')->label('Open Meta billing')->url(config('whatsapp_pricing.billing_url'), shouldOpenInNewTab: true)->button(),
-                \Filament\Actions\Action::make('guide')->label('How it works')->url(route('docs.show', 'whatsapp-costs'), shouldOpenInNewTab: true)->link(),
-            ])
-            ->send();
+        session()->flash('warning', 'Next: add a payment method in Meta. Meta bills your WhatsApp account directly for campaigns, OTPs and alerts, so add a card now so your first campaign doesn\'t fail. Replies within 24 hours are free. Open Meta billing from your dashboard.');
     }
 }

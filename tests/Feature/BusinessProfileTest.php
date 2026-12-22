@@ -2,18 +2,15 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\BusinessProfile;
 use App\Models\Company;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppPhoneNumber;
-use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
-use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -33,7 +30,6 @@ class BusinessProfileTest extends TestCase
         config()->set('services.whatsapp.api_url', 'https://graph.example.test');
         config()->set('services.whatsapp.graph_version', 'v1.0');
         config()->set('services.whatsapp.app_id', 'app-1');
-        Filament::setCurrentPanel('admin');
 
         $company = Company::create(['name' => 'Acme', 'status' => 'active']);
         $this->user = User::factory()->create(['is_superadmin' => true]);
@@ -64,9 +60,7 @@ class BusinessProfileTest extends TestCase
         $this->actingAs($this->user)
             ->get('/admin/business-profile')
             ->assertOk()
-            ->assertSee('How customers see you')
-            ->assertSee('Fresh groceries')
-            ->assertSee('Acme Shop');
+            ->assertInertia(fn ($page) => $page->component('BusinessProfile')->where('profile.about', 'Fresh groceries')->where('number.display_name', 'Acme Shop'));
 
         $this->assertSame('Fresh groceries', $this->number->fresh()->metadata['business_profile']['about']);
     }
@@ -75,16 +69,12 @@ class BusinessProfileTest extends TestCase
     {
         $this->fakeMeta();
 
-        Livewire::actingAs($this->user)
-            ->test(BusinessProfile::class)
-            ->assertSet('data.about', 'Fresh groceries')
-            ->set('data.about', 'Groceries in 30 minutes')
-            ->set('data.description', 'Open daily 7am-10pm')
-            ->set('data.website_2', 'https://shop.acme.test')
-            ->set('data.photo', [UploadedFile::fake()->image('logo.png', 640, 640)])
-            ->call('save')
-            ->assertHasNoErrors()
-            ->assertNotified('Business profile updated');
+        $this->actingAs($this->user)->get('/admin/business-profile')->assertInertia(fn ($page) => $page->where('profile.about', 'Fresh groceries'));
+
+        $this->actingAs($this->user)->post('/admin/business-profile', [
+            'number' => $this->number->id, 'about' => 'Groceries in 30 minutes', 'description' => 'Open daily 7am-10pm',
+            'website_1' => 'https://acme.test', 'website_2' => 'https://shop.acme.test', 'photo' => UploadedFile::fake()->image('logo.png', 640, 640),
+        ])->assertSessionHasNoErrors()->assertSessionHas('success', fn ($m) => str_starts_with($m, 'Business profile updated'));
 
         Http::assertSent(fn (Request $r) => $r->method() === 'POST'
             && str_contains($r->url(), 'pn-1/whatsapp_business_profile')
@@ -99,30 +89,23 @@ class BusinessProfileTest extends TestCase
     {
         $this->fakeMeta();
 
-        Livewire::actingAs($this->user)
-            ->test(BusinessProfile::class)
-            ->set('data.about', str_repeat('a', 140))
-            ->call('save')
-            ->assertHasErrors('data.about');
+        $this->actingAs($this->user)->post('/admin/business-profile', ['number' => $this->number->id, 'about' => str_repeat('a', 140)])->assertSessionHasErrors('about');
     }
 
     public function test_meta_errors_are_shown(): void
     {
         Http::fake(['*' => Http::response(['error' => ['message' => 'Invalid parameter', 'code' => 100]], 400)]);
 
-        Livewire::actingAs($this->user)
-            ->test(BusinessProfile::class)
-            ->set('data.about', 'Hello')
-            ->assertSee('load the current profile from WhatsApp')
-            ->call('save')
-            ->assertNotified('Profile not updated');
+        $this->actingAs($this->user)->get('/admin/business-profile')->assertOk()->assertInertia(fn ($page) => $page->where('error.permission', false));
+        $this->actingAs($this->user)->post('/admin/business-profile', ['number' => $this->number->id, 'about' => 'Hello'])
+            ->assertSessionHas('error', fn ($m) => str_starts_with($m, 'Profile not updated'));
     }
 
     public function test_page_without_numbers_asks_to_connect(): void
     {
         $this->number->update(['status' => 'pending']);
 
-        $this->actingAs($this->user)->get('/admin/business-profile')->assertOk()->assertSee('No connected WhatsApp number');
+        $this->actingAs($this->user)->get('/admin/business-profile')->assertOk()->assertInertia(fn ($page) => $page->where('number', null));
     }
 
     public function test_permission_errors_explain_how_to_fix(): void
@@ -132,7 +115,6 @@ class BusinessProfileTest extends TestCase
         $this->actingAs($this->user)
             ->get('/admin/business-profile')
             ->assertOk()
-            ->assertSee('How to fix:')
-            ->assertSee('whatsapp_business_management');
+            ->assertInertia(fn ($page) => $page->where('error.permission', true));
     }
 }

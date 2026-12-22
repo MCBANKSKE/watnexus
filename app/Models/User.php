@@ -2,9 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\CompanyContext;
 use Database\Factories\UserFactory;
-use Filament\Models\Contracts\FilamentUser;
-use Filament\Panel;
 use Illuminate\Auth\Passwords\CanResetPassword;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -14,26 +13,8 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
 
-class User extends Authenticatable implements FilamentUser, MustVerifyEmail
+class User extends Authenticatable implements MustVerifyEmail
 {
-    /**
-     * Determine whether the user can access a Filament panel.
-     */
-    public function canAccessPanel(Panel $panel): bool
-    {
-        return match ($panel->getId()) {
-            'super-admin' => $this->isSuperAdmin(),
-            // Users still onboarding are let through so CheckCompanySetup
-            // can redirect them to /company-setup instead of a 403.
-            'admin' => ! $this->isSuperAdmin() && (
-                $this->is_superadmin
-                || $this->hasRole('pending_company_setup')
-                || $this->companies()->wherePivot('is_active', true)->exists()
-            ),
-            default => false,
-        };
-    }
-
     /** @use HasFactory<UserFactory> */
     use CanResetPassword, HasApiTokens, HasFactory, HasRoles, Notifiable;
 
@@ -100,7 +81,7 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail
      */
     public function companyRole(): ?string
     {
-        $company = app(\App\Support\CompanyContext::class)->get() ?? $this->activeCompany();
+        $company = app(CompanyContext::class)->get() ?? $this->activeCompany();
 
         if (! $company) {
             return null;

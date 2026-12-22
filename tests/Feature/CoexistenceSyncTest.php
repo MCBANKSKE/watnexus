@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\Chat;
+use App\Jobs\RequestCoexistenceSyncJob;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Conversation;
@@ -10,13 +10,13 @@ use App\Models\Message;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppPhoneNumber;
+use App\Services\WhatsApp\Authentication\SyncWhatsAppPhoneNumbersService;
 use App\Services\WhatsApp\Coexistence\CoexistenceSyncService;
 use App\Services\WhatsApp\Webhooks\ProcessWhatsAppWebhookService;
-use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
-use Livewire\Livewire;
+use Illuminate\Support\Facades\Queue;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -173,15 +173,13 @@ class CoexistenceSyncTest extends TestCase
         $this->assertSame('outbound', Conversation::withoutGlobalScopes()->first()->last_message_direction);
 
         // It shows in Chat with a "Phone app" label.
-        Filament::setCurrentPanel('admin');
         $user = User::factory()->create(['is_superadmin' => true]);
         $user->attachToCompany($this->company, 'admin');
         $user->assignRole(Role::findOrCreate('admin', 'web'));
 
-        Livewire::actingAs($user)->test(Chat::class)
-            ->call('selectConversation', Conversation::withoutGlobalScopes()->first()->id)
-            ->assertSee('Your order is on the way')
-            ->assertSee('Phone app');
+        $this->actingAs($user)->getJson('/admin/chat/conversations/'.Conversation::withoutGlobalScopes()->first()->id.'/messages')
+            ->assertJsonPath('data.items.0.body', 'Your order is on the way 🚚')
+            ->assertJsonPath('data.items.0.sent_by.label', 'WhatsApp Business app');
     }
 
     public function test_import_action_requests_sync_and_explains_failures(): void
@@ -209,7 +207,7 @@ class CoexistenceSyncTest extends TestCase
             'id' => 'pn-1', 'display_phone_number' => '+254 716 000827', 'status' => 'CONNECTED', 'quality_rating' => 'GREEN',
         ]]])]);
 
-        app(\App\Services\WhatsApp\Authentication\SyncWhatsAppPhoneNumbersService::class)->handle($this->number->whatsappAccount()->withoutGlobalScopes()->first());
+        app(SyncWhatsAppPhoneNumbersService::class)->handle($this->number->whatsappAccount()->withoutGlobalScopes()->first());
 
         $this->assertSame('completed', CoexistenceSyncService::state($this->number->fresh())['history']['status']);
         $this->assertSame('GREEN', $this->number->fresh()->quality_rating);
@@ -217,21 +215,19 @@ class CoexistenceSyncTest extends TestCase
 
     public function test_phone_numbers_list_shows_import_status(): void
     {
-        Filament::setCurrentPanel('admin');
         $user = User::factory()->create(['is_superadmin' => true]);
         $user->attachToCompany($this->company, 'admin');
         $user->assignRole(Role::findOrCreate('admin', 'web'));
         $this->number->update(['metadata' => ['coexistence' => ['history' => ['status' => 'completed', 'messages' => 1234]]]]);
 
-        $this->actingAs($user)->get('/admin/whats-app-phone-numbers')
+        $this->actingAs($user)->get('/admin/phone-numbers')
             ->assertOk()
-            ->assertSee('Imported 1,234 messages')
-            ->assertSee('Sync old chats');
+            ->assertInertia(fn ($page) => $page->where('numbers.0.app_sync', 'Imported 1,234 messages')->where('numbers.0.coexistence', true));
     }
 
     public function test_refused_sync_after_signup_is_retried_in_the_background(): void
     {
-        \Illuminate\Support\Facades\Queue::fake();
+        Queue::fake();
         Http::fake([
             'https://graph.example.test/v1.0/pn-1/smb_app_data' => Http::response(['error' => ['message' => '(#135000) Generic user error', 'code' => 135000]], 400),
         ]);
@@ -240,7 +236,7 @@ class CoexistenceSyncTest extends TestCase
 
         $this->assertCount(1, $warnings);
         $this->assertStringContainsString('keep asking automatically', $warnings[0]);
-        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\RequestCoexistenceSyncJob::class, fn ($job) => $job->numberId === $this->number->id);
+        Queue::assertPushed(RequestCoexistenceSyncJob::class, fn ($job) => $job->numberId === $this->number->id);
         $this->assertSame('failed', CoexistenceSyncService::state($this->number->fresh())['history']['status']);
     }
 
@@ -253,7 +249,7 @@ class CoexistenceSyncTest extends TestCase
         ]]]);
         Http::fake(['https://graph.example.test/v1.0/pn-1/smb_app_data' => Http::response(['request_id' => 'r-1'])]);
 
-        (new \App\Jobs\RequestCoexistenceSyncJob($this->number->id))->handle(app(CoexistenceSyncService::class));
+        (new RequestCoexistenceSyncJob($this->number->id))->handle(app(CoexistenceSyncService::class));
 
         Http::assertSentCount(1);
         Http::assertSent(fn ($request) => $request['sync_type'] === 'history');
@@ -265,14 +261,13 @@ class CoexistenceSyncTest extends TestCase
         $this->number->update(['metadata' => ['coexistence' => ['onboarded_at' => now()->subHours(25)->toIso8601String()]]]);
         Http::fake();
 
-        (new \App\Jobs\RequestCoexistenceSyncJob($this->number->id))->handle(app(CoexistenceSyncService::class));
+        (new RequestCoexistenceSyncJob($this->number->id))->handle(app(CoexistenceSyncService::class));
 
         Http::assertNothingSent();
     }
 
     protected function admin(): User
     {
-        Filament::setCurrentPanel('admin');
         $user = User::factory()->create();
         $user->attachToCompany($this->company, 'admin');
         $user->assignRole(Role::findOrCreate('admin', 'web'));
@@ -285,10 +280,9 @@ class CoexistenceSyncTest extends TestCase
         $this->number->update(['metadata' => ['coexistence' => ['onboarded_at' => now()->subHour()->toIso8601String()]]]);
         Http::fake(['https://graph.example.test/v1.0/pn-1/smb_app_data' => Http::response(['request_id' => 'r-1'])]);
 
-        Livewire::actingAs($this->admin())->test(Chat::class)
-            ->assertActionVisible('syncOldChats')
-            ->callAction('syncOldChats')
-            ->assertNotified('Syncing old chats');
+        $admin = $this->admin();
+        $this->actingAs($admin)->get('/admin/chat')->assertInertia(fn ($page) => $page->where('syncable.0.id', $this->number->id));
+        $this->actingAs($admin)->postJson('/admin/chat/sync-old-chats', ['number' => $this->number->id])->assertOk()->assertJsonPath('data.title', 'Syncing old chats');
 
         Http::assertSentCount(2);
         $this->assertSame('requested', CoexistenceSyncService::state($this->number->fresh())['history']['status']);
@@ -319,12 +313,12 @@ class CoexistenceSyncTest extends TestCase
     {
         WhatsAppAccount::withoutGlobalScopes()->update(['connection_method' => WhatsAppAccount::METHOD_EMBEDDED_SIGNUP]);
 
-        Livewire::actingAs($this->admin())->test(Chat::class)->assertActionHidden('syncOldChats');
+        $this->actingAs($this->admin())->get('/admin/chat')->assertInertia(fn ($page) => $page->where('syncable', []));
     }
 
     public function test_meta_saying_the_window_closed_stops_retries_and_explains_reconnecting(): void
     {
-        \Illuminate\Support\Facades\Queue::fake();
+        Queue::fake();
         // Our signup was an hour ago, but Meta counts from the first link and says no.
         $this->number->update(['metadata' => ['coexistence' => ['onboarded_at' => now()->subHour()->toIso8601String()]]]);
         Http::fake(['https://graph.example.test/v1.0/pn-1/smb_app_data' => Http::response(['error' => [
@@ -337,7 +331,7 @@ class CoexistenceSyncTest extends TestCase
         $this->assertSame('Too late to sync this number', $result['title']);
         $this->assertStringContainsString('Business Platform and disconnect', $result['body']);
         $this->assertStringNotContainsString('keep asking', $result['body']);
-        \Illuminate\Support\Facades\Queue::assertNothingPushed();
+        Queue::assertNothingPushed();
         $this->assertFalse(CoexistenceSyncService::canRequest($this->number->fresh()));
 
         // Pressing again doesn't call Meta.

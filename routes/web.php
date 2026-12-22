@@ -1,28 +1,34 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\Auth\LoginController;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use App\Http\Controllers\Auth\ForgotPasswordController;
-use App\Http\Controllers\Auth\ResetPasswordController;
+use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\Auth\ResetPasswordController;
 use App\Http\Controllers\Auth\SocialAuthController;
 use App\Http\Controllers\CompanySetupController;
+use App\Http\Controllers\DocsController;
+use App\Http\Controllers\ImpersonationController;
+use App\Http\Controllers\MessageMediaController;
 use App\Http\Controllers\SearchController;
-use App\Http\Controllers\WhatsAppOAuthController;
+use App\Http\Controllers\SeoController;
+use App\Http\Controllers\TeamInvitationController;
 use App\Http\Controllers\WhatsApp\WhatsAppAuthController;
+use App\Http\Controllers\WhatsAppOAuthController;
+use Illuminate\Foundation\Auth\EmailVerificationRequest;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Route;
 
-Route::get('/robots.txt', [\App\Http\Controllers\SeoController::class, 'robots'])->name('robots');
-Route::get('/sitemap.xml', [\App\Http\Controllers\SeoController::class, 'sitemap'])->name('sitemap');
+Route::get('/robots.txt', [SeoController::class, 'robots'])->name('robots');
+Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('sitemap');
 
 Route::get('/', function () {
     return view('welcome');
 })->name('home');
 
 // Documentation
-Route::get('/docs', [\App\Http\Controllers\DocsController::class, 'index'])->name('docs.index');
-Route::get('/docs/{page}', [\App\Http\Controllers\DocsController::class, 'show'])
+Route::get('/docs', [DocsController::class, 'index'])->name('docs.index');
+Route::get('/docs/{page}', [DocsController::class, 'show'])
     ->where('page', '[a-z0-9-]+')
     ->name('docs.show');
 
@@ -44,13 +50,12 @@ Route::get('/data-deletion', function () {
     return view('data-deletion');
 })->name('data-deletion');
 
-
 // Email Verification Routes
 Route::get('/email/verify', function () {
     return view('auth.verify-email');
 })->middleware('auth')->name('verification.notice');
 
-Route::get('/email/verify/{id}/{hash}', function (\Illuminate\Foundation\Auth\EmailVerificationRequest $request) {
+Route::get('/email/verify/{id}/{hash}', function (EmailVerificationRequest $request) {
     $request->fulfill();
 
     $user = $request->user();
@@ -59,7 +64,7 @@ Route::get('/email/verify/{id}/{hash}', function (\Illuminate\Foundation\Auth\Em
     // admin panel after verifying. The /customer fallback is kept for future
     // customer-facing workflows.
     if ($user->hasRole('admin') || $user->hasRole('pending_company_setup') || $user->is_superadmin || $user->companies()->exists()) {
-        return redirect()->route('filament.admin.pages.dashboard');
+        return redirect('/admin');
     }
 
     return redirect('/customer');
@@ -67,6 +72,7 @@ Route::get('/email/verify/{id}/{hash}', function (\Illuminate\Foundation\Auth\Em
 
 Route::post('/email/verification-notification', function (Request $request) {
     $request->user()->sendEmailVerificationNotification();
+
     return back()->with('status', 'verification-link-sent');
 })->middleware(['auth', 'throttle:6,1'])->name('verification.send');
 
@@ -74,7 +80,7 @@ Route::post('/email/verification-notification', function (Request $request) {
 Route::middleware('guest')->group(function () {
     Route::get('register', [RegisterController::class, 'showRegistrationForm'])->name('register');
     Route::post('register', [RegisterController::class, 'register']);
-        // Google authentication (sign in & sign up with a Google account)
+    // Google authentication (sign in & sign up with a Google account)
     Route::get('login/google', [SocialAuthController::class, 'redirectToGoogle'])->name('login.google');
     Route::get('login/google/callback', [SocialAuthController::class, 'handleGoogleCallback'])->name('login.google.callback');
 
@@ -93,9 +99,9 @@ Route::middleware('guest')->group(function () {
 Route::post('logout', [LoginController::class, 'logout'])->name('logout');
 
 // Team invitations (opened from the emailed link, signed in or not).
-Route::get('/team/invitations/{token}', [\App\Http\Controllers\TeamInvitationController::class, 'show'])
+Route::get('/team/invitations/{token}', [TeamInvitationController::class, 'show'])
     ->middleware('throttle:30,1')->name('team.invitations.show');
-Route::post('/team/invitations/{token}', [\App\Http\Controllers\TeamInvitationController::class, 'accept'])
+Route::post('/team/invitations/{token}', [TeamInvitationController::class, 'accept'])
     ->middleware('throttle:10,1')->name('team.invitations.accept');
 Route::get('/team/access-off', function () {
     $user = auth()->user();
@@ -115,12 +121,12 @@ Route::middleware(['auth'])->group(function () {
             : view('account-suspended', ['company' => $company]);
     })->name('account.suspended');
 
-    Route::get('/media/messages/{message}', [\App\Http\Controllers\MessageMediaController::class, 'show'])
+    Route::get('/media/messages/{message}', [MessageMediaController::class, 'show'])
         ->whereNumber('message')
         ->middleware('verified')
         ->name('messages.media');
 
-    Route::get('/impersonate/stop', [\App\Http\Controllers\ImpersonationController::class, 'stop'])
+    Route::get('/impersonate/stop', [ImpersonationController::class, 'stop'])
         ->name('impersonate.stop');
 
     Route::get('/company-setup', [CompanySetupController::class, 'showCompanySetupForm'])
@@ -130,21 +136,24 @@ Route::middleware(['auth'])->group(function () {
 });
 Route::post('/admin/logout', function (Request $request) {
     Auth::logout();
+
     return redirect('/login');
-})->name('filament.admin.auth.logout');
+})->name('admin.logout');
 Route::post('/customer/logout', function (Request $request) {
     Auth::logout();
+
     return redirect('/login');
-})->name('filament.customer.auth.logout');
+})->name('customer.logout');
 Route::post('/super-admin/logout', function (Request $request) {
     Auth::logout();
+
     return redirect('/login');
-})->name('filament.super-admin.auth.logout');
+})->name('super-admin.logout');
 
 // Redirect panel login routes to central login
-Route::get('/admin/login', fn () => redirect('/login'))->name('filament.admin.auth.login');
-Route::get('/customer/login', fn () => redirect('/login'))->name('filament.customer.auth.login');
-Route::get('/super-admin/login', fn () => redirect('/login'))->name('filament.super-admin.auth.login');
+Route::get('/admin/login', fn () => redirect('/login'))->name('admin.login');
+Route::get('/customer/login', fn () => redirect('/login'))->name('customer.login');
+Route::get('/super-admin/login', fn () => redirect('/login'))->name('super-admin.login');
 
 /*
 | WhatsApp onboarding.

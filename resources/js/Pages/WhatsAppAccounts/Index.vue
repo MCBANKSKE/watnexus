@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { Head, useForm, router } from '@inertiajs/vue3'
 import { Plus, Signal, RefreshCw, XCircle, Pencil, Trash2, BadgeCheck, MessageSquare, Star, Ban, Smartphone } from 'lucide-vue-next'
 import PageHeader from '../../Components/PageHeader.vue'
@@ -48,6 +48,8 @@ async function removeAccount(a) {
     if (await confirm({ title: `Remove ${a.name}?`, body: 'Its numbers stop working in WatNexus. Chats stay.', confirmLabel: 'Remove', danger: true })) router.delete(`/admin/whatsapp-accounts/${a.id}`, opts)
 }
 const expiry = (iso) => (!iso ? null : new Date(iso) < new Date() ? 'text-red-600' : new Date(iso) - Date.now() < 14 * 864e5 ? 'text-amber-600' : 'text-gray-500')
+// /admin/whatsapp-accounts?manual=1 (from the Connect WhatsApp page) opens manual setup.
+onMounted(() => new URLSearchParams(location.search).has('manual') && openAccount())
 </script>
 
 <template>

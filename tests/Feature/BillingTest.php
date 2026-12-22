@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Exceptions\SubscriptionRequiredException;
-use App\Filament\Pages\Billing;
+use App\Models\Campaign;
 use App\Models\Company;
 use App\Models\CompanySubscription;
 use App\Models\Contact;
+use App\Models\Message;
+use App\Models\MessageTemplate;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\User;
@@ -16,15 +18,15 @@ use App\Notifications\SubscriptionReminder;
 use App\Services\ApiKey\ApiKeyService;
 use App\Services\Billing\BillingService;
 use App\Services\Billing\MpesaClient;
+use App\Services\Campaign\SendCampaignService;
 use App\Services\Contacts\ContactImportService;
+use App\Services\Messaging\OutboundMessageService;
 use App\Support\CompanyContext;
-use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
-use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -145,7 +147,7 @@ class BillingTest extends TestCase
             ->assertStatus(402)
             ->assertJsonPath('success', false);
 
-        $this->assertSame(0, \App\Models\Message::withoutGlobalScopes()->count());
+        $this->assertSame(0, Message::withoutGlobalScopes()->count());
     }
 
     public function test_stk_push_payment_activates_the_plan_and_keeps_remaining_trial_days(): void
@@ -367,25 +369,19 @@ class BillingTest extends TestCase
     public function test_billing_page_sends_a_prompt_and_shows_paybill_details(): void
     {
         $this->fakeMpesa();
-        Filament::setCurrentPanel('admin');
         $this->user->assignRole(Role::findOrCreate('admin', 'web'));
         $this->actingAs($this->user);
         $account = $this->billing()->accountNumber($this->company);
 
-        $this->get(Billing::getUrl())
-            ->assertOk()
-            ->assertSee('Free trial')
-            ->assertSee('600100')
-            ->assertSee($account)
-            ->assertSee('Pay KES 5,000');
+        $business = $this->plan('business_monthly');
+        $this->get('/admin/billing')->assertOk()->assertInertia(fn ($page) => $page->component('Billing')
+            ->where('state.plan.trial', true)->where('paybill', '600100')->where('state.account', $account)
+            ->where('plans', fn ($plans) => (float) collect($plans)->firstWhere('id', $business->id)['due'] === 5000.0));
 
-        Livewire::test(Billing::class)
-            ->set('phone', '0712345678')
-            ->call('pay', $this->plan('business_monthly')->id)
-            ->assertSet('pendingPaymentId', fn ($id) => $id !== null)
-            ->assertSee('Waiting for your M-Pesa PIN');
+        $this->post('/admin/billing/pay', ['plan' => $business->id, 'phone' => '0712345678'])->assertSessionHasNoErrors();
 
         $this->assertSame('pending', Payment::first()->status);
+        $this->get('/admin/billing')->assertInertia(fn ($page) => $page->where('pending.id', Payment::first()->id));
     }
 
     public function test_register_c2b_urls_command(): void
@@ -418,17 +414,18 @@ class BillingTest extends TestCase
 
     public function test_dashboard_banner_warns_before_and_after_the_trial_ends(): void
     {
-        Filament::setCurrentPanel('admin');
         $this->user->assignRole(Role::findOrCreate('admin', 'web'));
         $this->billing()->current($this->company);
 
-        $this->actingAs($this->user)->get('/admin')->assertOk()->assertDontSee('Your free trial ends in');
+        $banner = fn () => collect($this->actingAs($this->user)->get('/admin')->assertOk()->viewData('page')['props']['banners'])->pluck('text')->implode(' | ');
+
+        $this->assertStringNotContainsString('Your free trial ends in', $banner());
 
         $this->travel(5)->days();
-        $this->actingAs($this->user)->get('/admin')->assertSee('Your free trial ends in 2 days.')->assertSee('Pay with M-Pesa');
+        $this->assertStringContainsString('Your free trial ends in 2 days.', $banner());
 
         $this->travel(3)->days();
-        $this->actingAs($this->user)->get('/admin')->assertSee('Your free trial has ended. Messages are paused until you pay.');
+        $this->assertStringContainsString('Your free trial has ended. Messages are paused until you pay.', $banner());
     }
 
     /** @return array<int, WhatsAppPhoneNumber> three connected numbers, the second is the default */
@@ -446,7 +443,7 @@ class BillingTest extends TestCase
     {
         [$first, $default, $third] = $this->threeNumbers();
         $contact = Contact::create(['company_id' => $this->company->id, 'phone' => '254711000001', 'status' => 'active']);
-        $outbound = app(\App\Services\Messaging\OutboundMessageService::class);
+        $outbound = app(OutboundMessageService::class);
 
         $this->assertSame([], $this->billing()->pausedNumbers($this->company)->all());
         $this->assertSame([], $this->billing()->overLimits($this->company, $this->plan('business_monthly')));
@@ -480,40 +477,37 @@ class BillingTest extends TestCase
     {
         [, $default, $third] = $this->threeNumbers();
         $this->billing()->recordManual($this->company, 2500, 'S1', $this->plan('starter_monthly'));
-        $template = \App\Models\MessageTemplate::create(['company_id' => $this->company->id, 'name' => 'promo', 'category' => 'marketing', 'language' => 'en', 'status' => 'approved', 'body' => 'Hello']);
-        $campaign = \App\Models\Campaign::create([
+        $template = MessageTemplate::create(['company_id' => $this->company->id, 'name' => 'promo', 'category' => 'marketing', 'language' => 'en', 'status' => 'approved', 'body' => 'Hello']);
+        $campaign = Campaign::create([
             'company_id' => $this->company->id, 'name' => 'Promo', 'status' => 'draft',
             'message_template_id' => $template->id, 'whatsapp_phone_number_id' => $third->id,
         ]);
 
         $this->expectException(SubscriptionRequiredException::class);
-        app(\App\Services\Campaign\SendCampaignService::class)->handle($campaign);
+        app(SendCampaignService::class)->handle($campaign);
     }
 
     public function test_billing_page_warns_about_smaller_plans_and_lets_you_choose_numbers(): void
     {
         [$first, $default, $third] = $this->threeNumbers();
-        Filament::setCurrentPanel('admin');
         $this->user->assignRole(Role::findOrCreate('admin', 'web'));
         $this->actingAs($this->user);
 
-        $this->get(Billing::getUrl())
-            ->assertSee('Smaller than what you use')
-            ->assertSee('Only 1 will keep sending')
-            ->assertSee('WhatsApp numbers in your plan')
-            ->assertSee('the ones you tick here keep sending');
+        $starter = $this->plan('starter_monthly');
+        $this->get('/admin/billing')->assertInertia(fn ($page) => $page
+            ->where('plans', fn ($plans) => collect($plans)->firstWhere('id', $starter->id)['over'] === ['numbers' => 'You have 3 WhatsApp numbers; this plan includes 1.'])
+            ->has('numbers', 3)
+            ->where('keepNumbers', [$default->id, $first->id, $third->id]));
 
-        Livewire::test(Billing::class)
-            ->assertSet('keepNumbers', [$default->id, $first->id, $third->id])
-            ->set('keepNumbers', [(string) $third->id])
-            ->call('saveNumbers');
+        $this->post('/admin/billing/numbers', ['numbers' => [(string) $third->id]]);
         $this->assertSame([$third->id], data_get($this->company->fresh()->settings, 'billing_number_ids'));
 
-        $this->billing()->recordManual($this->company->fresh(), 2500, 'S1', $this->plan('starter_monthly'));
+        $this->billing()->recordManual($this->company->fresh(), 2500, 'S1', $starter);
 
-        $this->get(Billing::getUrl())->assertSee('2 numbers paused by your plan limit');
-        $this->get('/admin')->assertSee('2 WhatsApp numbers are paused: your Starter plan includes 1.');
-        $this->get('/admin/whats-app-phone-numbers')->assertOk()->assertSee('Paused')->assertSee('Included');
+        $this->get('/admin/billing')->assertInertia(fn ($page) => $page->where('pausedCount', 2));
+        $banners = collect($this->get('/admin')->viewData('page')['props']['banners'])->pluck('text')->implode(' ');
+        $this->assertStringContainsString('2 WhatsApp numbers are paused: your Starter plan includes 1.', $banners);
+        $this->get('/admin/phone-numbers')->assertOk()->assertInertia(fn ($page) => $page->where('numbers', fn ($n) => collect($n)->pluck('plan')->sort()->values()->all() === ['included', 'paused', 'paused']));
     }
 
     public function test_register_command_falls_back_to_c2b_v2_when_v1_rejects_the_token(): void
@@ -560,15 +554,15 @@ class BillingTest extends TestCase
 
     public function test_sidebar_is_grouped_in_daily_use_order(): void
     {
-        $html = $this->actingAs($this->user)->get('/admin')->assertOk()->getContent();
-        $nav = substr($html, strpos($html, 'fi-sidebar-nav'));
+        $nav = file_get_contents(resource_path('js/lib/nav.js'));
+        $nav = substr($nav, 0, strpos($nav, 'superAdminNav'));
 
-        $this->assertMatchesRegularExpression('/'.implode('.*', array_map(fn ($l) => preg_quote($l, '/'), [
-            '>Dashboard<', '>Chat<',
-            '>Customers<', '>Contacts<', '>Contact Lists<',
-            '>Messaging<', '>Bulk Campaigns<', '>Message Templates<', '>Conversation history<',
-            '>WhatsApp<', '>Connect WhatsApp<', '>Phone Numbers<', '>Business Profile<', '>WhatsApp Accounts<',
-            '>Settings<', '>Team<', '>Plan &amp; billing<', '>API Keys<',
-        ])).'/s', preg_replace('/>\s+/', '>', preg_replace('/\s+</', '<', $nav)));
+        $this->assertMatchesRegularExpression('/'.implode('.*', array_map(fn ($l) => preg_quote("'{$l}'", '/'), [
+            'Dashboard', 'Chat', 'Calls',
+            'Customers', 'Contacts', 'Contact lists',
+            'Messaging', 'Bulk campaigns', 'Message templates', 'Conversation history',
+            'WhatsApp', 'Phone numbers', 'Business profile', 'WhatsApp accounts', 'Connect WhatsApp',
+            'Settings', 'Team', 'Plan & billing', 'API keys',
+        ])).'/s', $nav);
     }
 }

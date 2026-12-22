@@ -2,9 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\Billing;
-use App\Filament\Pages\Chat;
-use App\Filament\Pages\Team;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Conversation;
@@ -19,13 +16,11 @@ use App\Services\ApiKey\ApiKeyService;
 use App\Services\Billing\BillingService;
 use App\Services\Team\TeamService;
 use App\Support\CompanyContext;
-use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
-use Livewire\Livewire;
 use RuntimeException;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -42,7 +37,6 @@ class TeamTest extends TestCase
     {
         parent::setUp();
 
-        Filament::setCurrentPanel('admin');
         Notification::fake();
         Queue::fake();
         Http::fake();
@@ -163,40 +157,35 @@ class TeamTest extends TestCase
         $agent = $this->agent();
 
         $this->actingAs($agent);
-        $this->get(Chat::getUrl())->assertOk();
-        $this->get(\App\Filament\Resources\Contacts\ContactResource::getUrl())->assertOk();
-        $this->get(\App\Filament\Resources\Conversations\ConversationResource::getUrl())->assertOk();
+        $this->get('/admin/chat')->assertOk();
+        $this->get('/admin/contacts')->assertOk();
+        $this->get('/admin/history')->assertOk();
 
-        $this->get(Team::getUrl())->assertForbidden();
-        $this->get(Billing::getUrl())->assertForbidden();
-        $this->get(\App\Filament\Resources\ApiKeys\ApiKeyResource::getUrl())->assertForbidden();
-        $this->get(\App\Filament\Resources\Campaigns\CampaignResource::getUrl())->assertForbidden();
-        $this->get(\App\Filament\Resources\WhatsAppPhoneNumbers\WhatsAppPhoneNumberResource::getUrl())->assertForbidden();
+        foreach (['/admin/team', '/admin/billing', '/admin/api-keys', '/admin/campaigns', '/admin/phone-numbers', '/admin/templates', '/admin/whatsapp-accounts'] as $url) {
+            $this->get($url)->assertForbidden();
+        }
         $this->get(route('whatsapp.connect'))->assertForbidden();
 
-        $this->get('/admin')->assertOk()->assertDontSee('Connect WhatsApp')->assertDontSee('>Billing<', false);
+        $this->get('/admin')->assertOk()->assertInertia(fn ($page) => $page->where('auth.can_manage', false)->where('steps', null));
     }
 
     public function test_admins_see_the_team_page_and_setup_areas(): void
     {
         $this->agent();
 
-        $this->actingAs($this->admin)->get(Team::getUrl())->assertOk()->assertSee('Agent Otieno')->assertSee('Invite by email');
-        $this->get('/admin')->assertOk()->assertSee('Connect WhatsApp');
+        $this->actingAs($this->admin)->get('/admin/team')->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Team')->where('members', fn ($m) => collect($m)->pluck('name')->contains('Agent Otieno')));
+        $this->get('/admin')->assertOk()->assertInertia(fn ($page) => $page->where('auth.can_manage', true));
     }
 
     public function test_admin_manages_roles_and_access_from_the_team_page(): void
     {
         $agent = $this->agent();
 
-        Livewire::actingAs($this->admin)->test(Team::class)
-            ->assertCanSeeTableRecords([$this->admin, $agent])
-            ->callTableAction('role', $agent, ['role' => 'admin'])
-            ->assertNotified();
+        $this->actingAs($this->admin)->patch("/admin/team/{$agent->id}", ['role' => 'admin'])->assertSessionHas('success');
         $this->assertSame('admin', $agent->fresh()->roleIn($this->company));
 
-        Livewire::actingAs($this->admin)->test(Team::class)
-            ->callTableAction('turnOff', $agent);
+        $this->actingAs($this->admin)->patch("/admin/team/{$agent->id}", ['active' => false]);
         $this->assertFalse($agent->fresh()->isActiveIn($this->company));
 
         // A turned-off member can't log in.
@@ -205,9 +194,8 @@ class TeamTest extends TestCase
             ->assertRedirect(route('login'))->assertSessionHas('error');
         $this->assertGuest();
 
-        Livewire::actingAs($this->admin)->test(Team::class)
-            ->callTableAction('turnOn', $agent)
-            ->callTableAction('remove', $agent);
+        $this->actingAs($this->admin)->patch("/admin/team/{$agent->id}", ['active' => true]);
+        $this->actingAs($this->admin)->delete("/admin/team/{$agent->id}");
         $this->assertFalse($agent->fresh()->belongsToCompany($this->company));
     }
 
@@ -220,16 +208,14 @@ class TeamTest extends TestCase
 
     public function test_invite_from_the_team_page(): void
     {
-        Livewire::actingAs($this->admin)->test(Team::class)
-            ->callAction('invite', ['email' => 'Grace@Example.test', 'name' => 'Grace', 'role' => 'admin'])
-            ->assertNotified('Invitation sent to grace@example.test')
-            ->assertSee('grace@example.test');
+        $this->actingAs($this->admin)->post('/admin/team/invitations', ['email' => 'Grace@Example.test', 'name' => 'Grace', 'role' => 'admin'])
+            ->assertSessionHas('success', fn ($m) => str_contains($m, 'grace@example.test'));
 
         $invitation = TeamInvitation::firstOrFail();
         $this->assertSame('admin', $invitation->role);
+        $this->actingAs($this->admin)->get('/admin/team')->assertInertia(fn ($page) => $page->where('invitations.0.email', 'grace@example.test'));
 
-        Livewire::actingAs($this->admin)->test(Team::class)
-            ->call('revokeInvitation', $invitation->id);
+        $this->actingAs($this->admin)->delete("/admin/team/invitations/{$invitation->id}");
         $this->assertSame(0, TeamInvitation::count());
     }
 
@@ -242,20 +228,17 @@ class TeamTest extends TestCase
         Message::create(['company_id' => $this->company->id, 'conversation_id' => $conversation->id, 'whatsapp_phone_number_id' => $number->id, 'contact_id' => $contact->id, 'direction' => 'inbound', 'type' => 'text', 'status' => 'delivered', 'body' => 'Is my order ready?']);
 
         $agent = $this->agent();
-        Livewire::actingAs($agent)->test(Chat::class)
-            ->call('selectConversation', $conversation->id)
-            ->set('message', 'Yes, ready for pickup')
-            ->call('sendMessage')
-            ->assertSee('Agent Otieno ·');
+        $this->actingAs($agent)->postJson("/admin/chat/conversations/{$conversation->id}/messages", ['body' => 'Yes, ready for pickup'])
+            ->assertCreated()->assertJsonPath('data.sent_by.label', 'Agent Otieno');
 
         $reply = Message::withoutGlobalScopes()->where('direction', 'outbound')->firstOrFail();
         $this->assertSame($agent->id, $reply->sender_id);
         $this->assertSame(['type' => 'user', 'label' => 'Agent Otieno', 'user_id' => $agent->id, 'user_name' => 'Agent Otieno'], $reply->sentBy());
 
         // Team page counts it; Conversations shows the last replier.
-        Livewire::actingAs($this->admin)->test(Team::class)->assertSee('Messages sent (30 days)');
         $this->assertSame([$agent->id => 1], $this->team()->replyCounts($this->company));
-        $this->actingAs($this->admin)->get(\App\Filament\Resources\Conversations\ConversationResource::getUrl())->assertSee('Agent Otieno');
+        $this->flushSession();
+        $this->actingAs($this->admin)->get('/admin/history')->assertInertia(fn ($page) => $page->where('conversations.data.0.last_replied_by', 'Agent Otieno'));
 
         // API sends are logged against the key, not a person.
         auth()->logout();
@@ -273,12 +256,7 @@ class TeamTest extends TestCase
     public function test_team_is_easy_to_find_for_admins(): void
     {
         $this->actingAs($this->admin)->get('/admin')->assertOk()
-            ->assertSee('Team & invitations')
-            ->assertSee(Team::getUrl(), false);
-
-        Livewire::actingAs($this->admin)->test(\App\Filament\Widgets\GettingStartedWidget::class)
-            ->assertSee('Invite your team')
-            ->assertSee('Invite people');
+            ->assertInertia(fn ($page) => $page->where('steps', fn ($steps) => collect($steps)->contains(fn ($s) => $s['title'] === 'Invite your team' && $s['action'] === 'Invite people')));
     }
 
     public function test_account_owners_attached_as_member_still_manage_the_company(): void
@@ -287,6 +265,6 @@ class TeamTest extends TestCase
         $company = Company::create(['name' => 'Legacy', 'status' => 'active']);
         $owner->attachToCompany($company, 'member');
 
-        $this->actingAs($owner)->get(Team::getUrl())->assertOk();
+        $this->actingAs($owner)->get('/admin/team')->assertOk();
     }
 }
