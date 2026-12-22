@@ -88,7 +88,12 @@ class TeamService
             'expires_at' => now()->addDays(self::INVITATION_DAYS),
         ])->save();
 
-        Notification::route('mail', $email)->notify(new TeamInvitationNotification($invitation->fresh(['company', 'inviter']), $token));
+        try {
+            Notification::route('mail', $email)->notify(new TeamInvitationNotification($invitation->fresh(['company', 'inviter']), $token));
+        } catch (\Throwable $e) {
+            // The invitation is saved and its link is shown to the admin, so a mail problem must not fail it.
+            report($e);
+        }
 
         return [$invitation, $token];
     }

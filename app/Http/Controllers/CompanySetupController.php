@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Company;
 use App\Models\Country;
+use App\Support\VerificationMail;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -95,9 +96,7 @@ class CompanySetupController extends Controller
         }
 
         if (! $user->hasVerifiedEmail()) {
-            $user->sendEmailVerificationNotification();
-
-            return redirect()->route('verification.notice')->with('status', 'verification-link-sent');
+            return redirect()->route('verification.notice')->with('status', VerificationMail::send($user));
         }
 
         return redirect('/admin')->with('success', 'Company setup completed! Next step: connect your WhatsApp number.');
