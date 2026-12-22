@@ -30,7 +30,7 @@ rand() { openssl rand -hex "${1:-24}"; }
 say "Installing system packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -yq software-properties-common curl git unzip ufw nginx mysql-server redis-server supervisor \
+apt-get install -yq software-properties-common curl git unzip ufw cron nginx mysql-server redis-server supervisor \
   certbot python3-certbot-nginx \
   php$PHP-fpm php$PHP-cli php$PHP-mysql php$PHP-sqlite3 php$PHP-redis php$PHP-mbstring php$PHP-xml php$PHP-curl \
   php$PHP-zip php$PHP-gd php$PHP-intl php$PHP-bcmath php$PHP-opcache
@@ -183,6 +183,9 @@ if [[ "$(mysql -N -e 'SELECT COUNT(*) FROM watnexus.users')" == "0" ]]; then
   say "New database: adding roles, countries and the super admin"
   if [[ -z "${SA_PASS:-}" ]]; then SA_PASS=$(rand 10); SHOW_SA_PASS=1; fi
   sudo -u $APP_USER env SUPER_ADMIN_EMAIL="${SA_EMAIL:-}" SUPER_ADMIN_PASSWORD="$SA_PASS" php artisan db:seed --force
+  SA_LOGIN=$(sudo -u $APP_USER php artisan tinker --execute='echo App\Models\User::role("super_admin")->value("email");' 2>/dev/null | tail -1)
+  printf 'Super admin: %s\nPassword:    %s\n' "$SA_LOGIN" "$SA_PASS" > /root/.watnexus-super-admin; chmod 600 /root/.watnexus-super-admin
+  echo "Super admin $SA_LOGIN created. Login details saved in /root/.watnexus-super-admin"
 fi
 sudo -u $APP_USER php artisan storage:link || true
 sudo -u $APP_USER php artisan optimize
@@ -259,7 +262,7 @@ supervisorctl reread && supervisorctl update
 echo "* * * * * cd $APP_DIR && php artisan schedule:run >> /dev/null 2>&1" | crontab -u $APP_USER -
 
 say "HTTPS certificate"
-IP=$(curl -fsS4 https://api.ipify.org || true)
+IP=$(curl -fsS4 -m 10 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')
 if getent ahostsv4 "$DOMAIN" | awk '{print $1}' | grep -qx "$IP"; then
   certbot --nginx --non-interactive --agree-tos --redirect --register-unsafely-without-email \
     -d "$DOMAIN" $(getent ahostsv4 "www.$DOMAIN" | awk '{print $1}' | grep -qx "$IP" && echo "-d www.$DOMAIN") || true
@@ -280,5 +283,5 @@ Done. WatNexus is installed in $APP_DIR.
   • Database password:  $DB_PASS_FILE
 EOF
 if [[ -n "${NEW_VERIFY_TOKEN:-}" ]]; then echo "  • Meta webhook verify token (paste it in Meta → WhatsApp → Configuration): $NEW_VERIFY_TOKEN"; fi
-if [[ -n "${SHOW_SA_PASS:-}" ]]; then echo "  • Super admin password (save it now; it is not shown again): $SA_PASS"; fi
+if [[ -f /root/.watnexus-super-admin ]]; then echo "  • Super admin login:  cat /root/.watnexus-super-admin"; fi
 echo "  • Test it now, before DNS moves: http://$IP/login"
