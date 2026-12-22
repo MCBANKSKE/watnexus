@@ -7,6 +7,7 @@ import Card from '../../Components/Card.vue'
 import Field from '../../Components/Field.vue'
 import Btn from '../../Components/Btn.vue'
 import { http, errorMessage } from '../../lib/http'
+import { previewText } from '../../lib/campaignPreview'
 
 const props = defineProps({ campaign: Object, numbers: Array, templates: Array, lists: Array, tokens: Array })
 const c = props.campaign
@@ -28,7 +29,7 @@ watch(template, (t) => {
     const n = t?.variables ?? 0
     form.template_variables = Array.from({ length: n }, (_, i) => form.template_variables[i] ?? '')
 })
-const preview = computed(() => (template.value?.body || '').replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => form.template_variables[n - 1] || m))
+const preview = computed(() => previewText(template.value?.body, form.template_variables))
 
 // Individual contacts picker
 const chosen = ref(c?.contact_options ?? [])
@@ -109,6 +110,7 @@ const cancel = c ? `/admin/campaigns/${c.id}` : '/admin/campaigns'
                         <p v-if="!form.template_variables.length" class="text-sm text-gray-500">This template has no variables.</p>
                     </div>
                     <div class="rounded-2xl bg-[#efeae2] p-4 dark:bg-gray-900">
+                        <p class="mb-2 text-xs text-gray-500">Preview for an example customer, Jane Wanjiku</p>
                         <p class="rounded-xl rounded-tl-sm bg-white p-2.5 text-sm whitespace-pre-wrap text-gray-900 shadow-sm dark:bg-gray-800 dark:text-gray-100">{{ preview }}</p>
                     </div>
                 </div>
