@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\WebhookEvent;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppPhoneNumber;
+use App\Services\Messaging\MessageStatusService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -41,7 +42,7 @@ class WhatsAppCallsTest extends TestCase
             'event_type' => 'calls', 'status' => 'received', 'attempts' => 0,
             'payload' => array_merge(['metadata' => ['phone_number_id' => 'pn-1'], 'contacts' => [['wa_id' => '254711222333', 'profile' => ['name' => 'Jane']]], 'calls' => $calls], $extra),
         ]);
-        (new ProcessWebhookEventJob($event))->handle(app(\App\Services\Messaging\MessageStatusService::class));
+        (new ProcessWebhookEventJob($event))->handle(app(MessageStatusService::class));
     }
 
     public function test_a_customer_call_rings_and_can_be_answered_from_the_browser(): void
@@ -94,7 +95,7 @@ class WhatsAppCallsTest extends TestCase
         $this->actingAs($this->agent)->getJson("/admin/calls/{$call->id}/answer")->assertJsonPath('data.sdp', 'v=0 meta answer');
 
         (new ProcessWebhookEventJob(WebhookEvent::create(['event_type' => 'messages', 'status' => 'received', 'attempts' => 0, 'payload' => ['metadata' => ['phone_number_id' => 'pn-1'], 'statuses' => [['id' => 'wacid.out', 'type' => 'call', 'status' => 'ACCEPTED']]]])))
-            ->handle(app(\App\Services\Messaging\MessageStatusService::class));
+            ->handle(app(MessageStatusService::class));
         $this->assertSame('answered', $call->fresh()->status);
     }
 
@@ -107,5 +108,19 @@ class WhatsAppCallsTest extends TestCase
         $stranger->attachToCompany(Company::create(['name' => 'Other', 'status' => 'active']), 'admin');
 
         $this->actingAs($stranger)->postJson("/admin/calls/{$call->id}/accept", ['sdp' => 'v=0'])->assertNotFound();
+    }
+
+    public function test_metas_not_a_cloud_api_number_error_explains_the_cause(): void
+    {
+        Http::fake(['*/pn-1/settings' => Http::response(['error' => ['message' => 'The phone number is not a valid Cloud API number', 'code' => 141000]], 400)]);
+        $admin = User::factory()->create();
+        $admin->attachToCompany($this->company, 'admin');
+
+        $this->actingAs($admin)->post("/admin/phone-numbers/{$this->number->id}/calling", ['enabled' => true])
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'not a Cloud API number') && str_contains($m, 'registration'));
+
+        WhatsAppAccount::withoutGlobalScopes()->update(['connection_method' => WhatsAppAccount::METHOD_COEXISTENCE]);
+        $this->actingAs($admin)->post("/admin/phone-numbers/{$this->number->id}/calling", ['enabled' => true])
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'WhatsApp Business app') && str_contains($m, 'keep ringing on the phone'));
     }
 }
