@@ -8,6 +8,7 @@ const props = defineProps({
     size: { type: String, default: 'md' }, // sm | md
     href: String,
     external: Boolean,
+    blank: Boolean,
     method: String,
     type: { type: String, default: 'button' },
     loading: Boolean,
@@ -29,7 +30,7 @@ const classes = computed(() => [
 </script>
 
 <template>
-    <a v-if="href && external" :href="href" :class="classes" target="_blank" rel="noopener">
+    <a v-if="href && (external || blank)" :href="href" :class="classes" :target="blank ? '_blank' : undefined" :rel="blank ? 'noopener' : undefined">
         <component :is="icon" v-if="icon" class="size-4" /><slot />
     </a>
     <Link v-else-if="href" :href="href" :method="method" :as="method && method !== 'get' ? 'button' : 'a'" :class="classes">

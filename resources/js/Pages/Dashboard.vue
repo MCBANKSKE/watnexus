@@ -31,7 +31,7 @@ const hello = computed(() => {
             <p class="font-semibold text-red-700 dark:text-red-300">Payment problem: Meta rejected {{ number(paymentProblems) }} {{ paymentProblems === 1 ? 'message' : 'messages' }} this week</p>
             <p class="text-sm text-red-700/80 dark:text-red-300/80">Your WhatsApp Business account has no valid payment method, so campaigns, OTPs and alerts fail (error 131042). Add or fix the card in Meta billing, then resend.</p>
         </div>
-        <Btn variant="danger" size="sm" :href="billingUrl" external :icon="ExternalLink">Fix in Meta billing</Btn>
+        <Btn variant="danger" size="sm" :href="billingUrl" blank :icon="ExternalLink">Fix in Meta billing</Btn>
     </div>
 
     <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">

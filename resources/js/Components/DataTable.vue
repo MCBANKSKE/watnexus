@@ -17,7 +17,15 @@ const props = defineProps({
     rowHref: Function,
     empty: { type: String, default: 'Nothing here yet.' },
     emptyHint: String,
+    selectable: Boolean,
 })
+const selected = defineModel('selected', { type: Array, default: () => [] })
+function toggleAll(e) {
+    selected.value = e.target.checked ? list().map((r) => r.id) : []
+}
+function toggle(id) {
+    selected.value = selected.value.includes(id) ? selected.value.filter((x) => x !== id) : [...selected.value, id]
+}
 
 const search = ref(props.filters.search ?? '')
 let timer
@@ -43,13 +51,18 @@ const list = () => props.page?.data ?? props.rows ?? []
             </div>
             <slot name="filters" :reload="reload" />
         </div>
+        <div v-if="selectable && selected.length" class="flex flex-wrap items-center gap-2 border-b border-gray-100 bg-brand-50/60 px-4 py-2 text-sm dark:border-gray-800 dark:bg-brand-900/20">
+            <span class="font-medium">{{ selected.length }} selected</span>
+            <slot name="bulk" :selected="selected" :clear="() => (selected = [])" />
+        </div>
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-100 dark:divide-gray-800">
                 <thead class="bg-gray-50/80 dark:bg-gray-900/60">
-                    <tr><th v-for="c in columns" :key="c.key" :class="['th', c.class]">{{ c.label }}</th><th v-if="$slots.actions" class="th text-right"><span class="sr-only">Actions</span></th></tr>
+                    <tr><th v-if="selectable" class="th w-10"><input type="checkbox" class="size-4 accent-brand-600" aria-label="Select all" :checked="list().length && selected.length === list().length" @change="toggleAll" /></th><th v-for="c in columns" :key="c.key" :class="['th', c.class]">{{ c.label }}</th><th v-if="$slots.actions" class="th text-right"><span class="sr-only">Actions</span></th></tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
                     <tr v-for="row in list()" :key="row.id" :class="['group', rowHref ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/50' : '']" @click="rowHref && router.visit(rowHref(row))">
+                        <td v-if="selectable" class="td w-10" @click.stop><input type="checkbox" class="size-4 accent-brand-600" :checked="selected.includes(row.id)" aria-label="Select row" @change="toggle(row.id)" /></td>
                         <td v-for="c in columns" :key="c.key" :class="['td', c.class]">
                             <slot :name="`cell-${c.key}`" :row="row" :value="row[c.key]">{{ row[c.key] ?? '—' }}</slot>
                         </td>

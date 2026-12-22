@@ -370,7 +370,7 @@ async function syncOldChats() {
     try {
         const { data } = await http.post('/admin/chat/sync-old-chats', { number: syncDialog.number || props.syncable[0]?.id })
         const r = data.data
-        toast({ title: r.title, body: r.body, tone: r.status === 'ok' ? 'success' : r.status === 'warning' ? 'warning' : 'danger', timeout: 12000 })
+        toast({ title: r.title, body: r.body, tone: r.status, timeout: 12000 })
         syncDialog.open = false
     } catch (e) {
         toast({ title: 'Could not sync old chats', body: errorMessage(e), tone: 'danger' })
