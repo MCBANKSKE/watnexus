@@ -73,7 +73,7 @@ class WhatsAppOAuthController extends Controller
     {
         $wantsJson = $request->wantsJson();
         $redirectUrl = rtrim(config('app.frontend_url', config('app.url', '/')), '/')
-            . config('services.whatsapp.oauth_success_redirect', '/admin/whats-app-accounts');
+            . config('services.whatsapp.oauth_success_redirect', '/admin/whatsapp-accounts');
 
         // User denied consent or Meta returned an error.
         if ($request->filled('error')) {

@@ -14,7 +14,7 @@
 set -euo pipefail
 
 DOMAIN="${1:-}"
-REPO="${REPO:-git@github.com:MCBANKSKE/watnexus.git}"
+REPO="${REPO:-https://github.com/MCBANKSKE/watnexus.git}"
 BRANCH="${BRANCH:-main}"
 APP_USER=watnexus
 APP_DIR=/var/www/watnexus
@@ -30,7 +30,7 @@ rand() { openssl rand -hex "${1:-24}"; }
 say "Installing system packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -yq software-properties-common curl git unzip ufw nginx mysql-server redis-server supervisor \
+apt-get install -yq software-properties-common curl git unzip ufw cron nginx mysql-server redis-server supervisor \
   certbot python3-certbot-nginx \
   php$PHP-fpm php$PHP-cli php$PHP-mysql php$PHP-sqlite3 php$PHP-redis php$PHP-mbstring php$PHP-xml php$PHP-curl \
   php$PHP-zip php$PHP-gd php$PHP-intl php$PHP-bcmath php$PHP-opcache
@@ -43,7 +43,7 @@ if ! command -v composer >/dev/null; then
 fi
 
 say "Firewall: allow SSH, HTTP and HTTPS"
-ufw allow OpenSSH >/dev/null; ufw allow 'Nginx Full' >/dev/null; ufw --force enable >/dev/null
+ufw allow 22/tcp >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ufw --force enable >/dev/null || true
 
 say "Tuning PHP for speed (OPcache)"
 cat > /etc/php/$PHP/fpm/conf.d/99-watnexus.ini <<EOF
@@ -71,20 +71,22 @@ mkdir -p $APP_DIR && chown $APP_USER:$APP_USER $APP_DIR
 
 if [[ ! -f $APP_DIR/artisan ]]; then
   say "Getting the code from GitHub"
-  sudo -u $APP_USER mkdir -p /home/$APP_USER/.ssh
-  if [[ ! -f /home/$APP_USER/.ssh/id_ed25519 ]]; then
-    sudo -u $APP_USER ssh-keygen -t ed25519 -N '' -C "watnexus-vps" -f /home/$APP_USER/.ssh/id_ed25519 >/dev/null
+  if ! sudo -u $APP_USER git clone -q -b "$BRANCH" "$REPO" $APP_DIR 2>/dev/null; then
+    # Private repository: use an SSH deploy key instead.
+    SSH_REPO="git@github.com:$(echo "$REPO" | sed -E 's#^https://github.com/##; s#^git@github.com:##')"
+    sudo -u $APP_USER mkdir -p /home/$APP_USER/.ssh
+    [[ -f /home/$APP_USER/.ssh/id_ed25519 ]] || sudo -u $APP_USER ssh-keygen -t ed25519 -N '' -C "watnexus-vps" -f /home/$APP_USER/.ssh/id_ed25519 >/dev/null
+    sudo -u $APP_USER sh -c "ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null"
+    echo
+    echo "The repository is private. Add this key on GitHub: repository → Settings → Deploy keys → Add deploy key:"
+    echo
+    cat /home/$APP_USER/.ssh/id_ed25519.pub
+    echo
+    until sudo -u $APP_USER git ls-remote "$SSH_REPO" >/dev/null 2>&1; do
+      ask "Press Enter once the key is added (Ctrl+C to stop)" >/dev/null
+    done
+    sudo -u $APP_USER git clone -q -b "$BRANCH" "$SSH_REPO" $APP_DIR
   fi
-  sudo -u $APP_USER sh -c "ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null"
-  echo
-  echo "Add this key on GitHub: repository → Settings → Deploy keys → Add deploy key (read access is enough):"
-  echo
-  cat /home/$APP_USER/.ssh/id_ed25519.pub
-  echo
-  until sudo -u $APP_USER git ls-remote "$REPO" >/dev/null 2>&1; do
-    ask "Press Enter once the key is added (Ctrl+C to stop)" >/dev/null
-  done
-  sudo -u $APP_USER git clone -b "$BRANCH" "$REPO" $APP_DIR
 fi
 cd $APP_DIR
 
@@ -107,11 +109,14 @@ if [[ ! -f .env ]]; then
     cp /root/old.env .env
   else
     cp .env.example .env
-    echo "No /root/old.env found — starting from .env.example. Copy your Meta, mail and payment settings in afterwards."
+    FRESH_ENV=1
+    echo "No /root/old.env found — starting a new .env. A few questions follow (Enter skips; edit $APP_DIR/.env later)."
   fi
 fi
-setenv() { # setenv KEY VALUE — replace or append
-  if grep -qE "^#?\s*$1=" .env; then sed -i -E "s|^#?\s*$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi
+setenv() { # setenv KEY VALUE — replace in place or append; any characters in VALUE are safe
+  KEY="$1" VAL="$2" awk 'BEGIN { k = ENVIRON["KEY"]; v = ENVIRON["VAL"] }
+    $0 ~ "^#?[ \t]*" k "=" { if (!done) print k "=" v; done = 1; next }
+    { print } END { if (!done) print k "=" v }' .env > .env.tmp && cat .env.tmp > .env && rm -f .env.tmp
 }
 setenv APP_ENV production
 setenv APP_DEBUG false
@@ -134,6 +139,34 @@ setenv REVERB_PORT 443
 setenv REVERB_SCHEME https
 setenv REVERB_SERVER_HOST 127.0.0.1
 setenv REVERB_SERVER_PORT 8080
+# The app publishes events straight to Reverb on this server, so live updates work before HTTPS is set up.
+setenv REVERB_PUBLISH_HOST 127.0.0.1
+setenv REVERB_PUBLISH_PORT 8080
+setenv REVERB_PUBLISH_SCHEME http
+if grep -qE '^WHATSAPP_OAUTH_SUCCESS_REDIRECT=/admin/whats-app-accounts' .env; then setenv WHATSAPP_OAUTH_SUCCESS_REDIRECT /admin/whatsapp-accounts; fi
+
+if [[ "${FRESH_ENV:-0}" == 1 ]]; then
+  say "Settings"
+  echo "Meta app (developers.facebook.com → your app → App settings → Basic):"
+  v=$(ask "  WhatsApp App ID"); if [[ -n "$v" ]]; then setenv WHATSAPP_APP_ID "$v"; fi
+  v=$(ask "  WhatsApp App secret"); if [[ -n "$v" ]]; then setenv WHATSAPP_APP_SECRET "$v"; fi
+  v=$(ask "  Embedded Signup configuration ID (Facebook Login for Business → Configurations)"); if [[ -n "$v" ]]; then setenv WHATSAPP_OAUTH_CONFIG_ID "$v"; fi
+  v=$(ask "  Webhook verify token (type the one already in Meta, or Enter to make a new one)")
+  if [[ -z "$v" ]]; then v=$(rand 16); NEW_VERIFY_TOKEN=$v; fi
+  setenv WHATSAPP_WEBHOOK_VERIFY_TOKEN "$v"
+  echo "Email for verification and password-reset mails (Enter = skip; mails are only logged):"
+  v=$(ask "  SMTP host (e.g. smtp.hostinger.com)")
+  if [[ -n "$v" ]]; then
+    setenv MAIL_MAILER smtp; setenv MAIL_HOST "$v"
+    setenv MAIL_PORT "$(ask '  SMTP port' 465)"
+    setenv MAIL_SCHEME "$(ask '  SMTP scheme (smtps for 465, smtp for 587)' smtps)"
+    v=$(ask "  SMTP username (the from address)"); setenv MAIL_USERNAME "$v"; setenv MAIL_FROM_ADDRESS "\"$v\""
+    setenv MAIL_PASSWORD "\"$(ask '  SMTP password')\""
+  fi
+  echo "Super admin account:"
+  SA_EMAIL=$(ask "  Super admin email")
+  SA_PASS=$(ask "  Super admin password (12+ characters; Enter = generate one)")
+fi
 chown $APP_USER:$APP_USER .env && chmod 640 .env
 
 say "Building the app (Composer, assets, database)"
@@ -146,15 +179,23 @@ if [[ -f /root/old-database.sql ]] && [[ "$(mysql -N -e 'SELECT COUNT(*) FROM in
   mysql watnexus < /root/old-database.sql
 fi
 sudo -u $APP_USER php artisan migrate --force
+if [[ "$(mysql -N -e 'SELECT COUNT(*) FROM watnexus.users')" == "0" ]]; then
+  say "New database: adding roles, countries and the super admin"
+  if [[ -z "${SA_PASS:-}" ]]; then SA_PASS=$(rand 10); SHOW_SA_PASS=1; fi
+  sudo -u $APP_USER env SUPER_ADMIN_EMAIL="${SA_EMAIL:-}" SUPER_ADMIN_PASSWORD="$SA_PASS" php artisan db:seed --force
+  SA_LOGIN=$(sudo -u $APP_USER php artisan tinker --execute='echo App\Models\User::role("super_admin")->value("email");' 2>/dev/null | tail -1)
+  printf 'Super admin: %s\nPassword:    %s\n' "$SA_LOGIN" "$SA_PASS" > /root/.watnexus-super-admin; chmod 600 /root/.watnexus-super-admin
+  echo "Super admin $SA_LOGIN created. Login details saved in /root/.watnexus-super-admin"
+fi
 sudo -u $APP_USER php artisan storage:link || true
 sudo -u $APP_USER php artisan optimize
 
 say "Nginx"
 cat > /etc/nginx/sites-available/watnexus <<EOF
 server {
-    listen 80;
-    listen [::]:80;
-    server_name $DOMAIN www.$DOMAIN;
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name $DOMAIN www.$DOMAIN _;
     root $APP_DIR/public;
     index index.php;
     client_max_body_size 110M;
@@ -221,7 +262,7 @@ supervisorctl reread && supervisorctl update
 echo "* * * * * cd $APP_DIR && php artisan schedule:run >> /dev/null 2>&1" | crontab -u $APP_USER -
 
 say "HTTPS certificate"
-IP=$(curl -fsS4 https://api.ipify.org || true)
+IP=$(curl -fsS4 -m 10 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')
 if getent ahostsv4 "$DOMAIN" | awk '{print $1}' | grep -qx "$IP"; then
   certbot --nginx --non-interactive --agree-tos --redirect --register-unsafely-without-email \
     -d "$DOMAIN" $(getent ahostsv4 "www.$DOMAIN" | awk '{print $1}' | grep -qx "$IP" && echo "-d www.$DOMAIN") || true
@@ -241,3 +282,6 @@ Done. WatNexus is installed in $APP_DIR.
   • Workers:            supervisorctl status
   • Database password:  $DB_PASS_FILE
 EOF
+if [[ -n "${NEW_VERIFY_TOKEN:-}" ]]; then echo "  • Meta webhook verify token (paste it in Meta → WhatsApp → Configuration): $NEW_VERIFY_TOKEN"; fi
+if [[ -f /root/.watnexus-super-admin ]]; then echo "  • Super admin login:  cat /root/.watnexus-super-admin"; fi
+echo "  • Test it now, before DNS moves: http://$IP/login"

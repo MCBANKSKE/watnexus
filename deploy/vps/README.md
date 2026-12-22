@@ -9,47 +9,35 @@ The VPS runs everything cPanel can't:
 
 Server: Hostinger **KVM 1**, Ubuntu 24.04, IP `82.180.154.66`.
 
-## 1. Copy your data off cPanel (keep the cPanel site running)
+## 1. Run the setup
 
-1. **Database:** in cPanel → phpMyAdmin, select the WatNexus database, then **Export → Quick → SQL**. Save the file as `old-database.sql`.
-2. **.env:** in cPanel → File Manager, download the `.env` file from the WatNexus folder. Save it as `old.env`.
-3. **Uploaded files:** compress the `storage/app` folder (it holds message media and imports) and download it as `storage-app.zip`.
-
-## 2. Upload them to the VPS
-
-In hPanel → VPS → **Browser terminal** (or `ssh root@82.180.154.66`):
+In hPanel → VPS → **Browser terminal** (or `ssh root@82.180.154.66`), run:
 
 ```bash
-mkdir -p /root && cd /root
+curl -fsSL https://raw.githubusercontent.com/MCBANKSKE/watnexus/main/deploy/vps/setup.sh -o setup.sh && bash setup.sh wat-nexus.com
 ```
 
-Upload `old-database.sql`, `old.env` and `storage-app.zip` to `/root`. Use hPanel's file upload, or run `scp` from your computer:
+It takes about 10 minutes. Partway through it asks a few questions (press Enter to skip any; you can edit `/var/www/watnexus/.env` later):
+- **Meta app:** App ID, App secret, Embedded Signup configuration ID, webhook verify token. Leave the token blank to get a new one, then paste it into Meta.
+- **Email (SMTP):** used for verification and password-reset mails.
+- **Super admin:** your email and a password. Leave the password blank to have one generated.
 
-```bash
-scp old-database.sql old.env storage-app.zip root@82.180.154.66:/root/
-```
+At the end it prints your super admin login (also saved in `/root/.watnexus-super-admin`) and a test address, `http://82.180.154.66/login`.
 
-## 3. Run the setup
+**Moving from an old server instead?** Before running the setup, put these in `/root` and the script uses them:
+- `old.env`: the old `.env`.
+- `old-database.sql`: a phpMyAdmin export.
 
-The repository is private, so the plain `curl` link won't work. Open `deploy/vps/setup.sh` on GitHub, click **Raw**, copy everything, then on the VPS run `nano /root/setup.sh`, paste, and save (Ctrl+O, Enter, Ctrl+X). Then run:
+To restore uploaded files afterwards: `unzip -o storage-app.zip -d /var/www/watnexus/storage/ && chown -R watnexus:watnexus /var/www/watnexus/storage`.
 
-```bash
-bash /root/setup.sh wat-nexus.com
-```
+The script is safe to run again: steps that are already done are skipped.
 
-- The script prints a **deploy key**. Add it on GitHub (repository → Settings → Deploy keys → Add deploy key), then press Enter.
-- It imports `old-database.sql` and starts `.env` from `old.env`. It changes only the database, Redis, queue, real-time and URL settings; your Meta, mail and payment keys stay as they were.
+## 2. Switch the domain
 
-Restore uploaded files:
-
-```bash
-cd /var/www/watnexus && unzip -o /root/storage-app.zip -d storage/ && chown -R watnexus:watnexus storage
-```
-
-## 4. Switch the domain
-
-1. Test first without changing DNS. On your computer, add `82.180.154.66 wat-nexus.com` to the hosts file and open the site.
-2. At your domain registrar, change the **A** records for `wat-nexus.com` and `www` to `82.180.154.66`.
+1. Test first at `http://82.180.154.66/login`.
+2. Point the domain at the VPS. Either:
+   - at your domain registrar, set the nameservers to `helios.dns-parking.com` and `aster.dns-parking.com`, then add **A** records for `@` and `www` → `82.180.154.66` in hPanel → DNS Manager; or
+   - keep the current DNS and change its **A** records for `@` and `www` to `82.180.154.66`.
 3. Once DNS has updated (`ping wat-nexus.com` shows the new IP), get the HTTPS certificate:
 
    ```bash
@@ -57,7 +45,6 @@ cd /var/www/watnexus && unzip -o /root/storage-app.zip -d storage/ && chown -R w
    ```
 
 4. Nothing changes in Meta: the webhook URL `https://wat-nexus.com/api/v1/webhooks/whatsapp` stays the same.
-5. Messages that arrived during the switch were still received by cPanel. Keep the cPanel site for a day, then turn it off.
 
 ## Everyday commands
 
