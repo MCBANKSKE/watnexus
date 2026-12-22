@@ -65,12 +65,31 @@ class PhoneNumberController extends Controller
         try {
             $calls->enable($number, $on);
         } catch (RuntimeException $e) {
-            return back()->with('error', $e->getMessage().'. WhatsApp calling may not be available for this number or country yet.');
+            return back()->with('error', static::callingError($e->getMessage(), $number));
         }
 
         return back()->with('success', $on
             ? 'WhatsApp calls are on for '.$number->label.'. Customers now see a call button; calls ring in WatNexus.'
             : 'WhatsApp calls are off for '.$number->label.'.');
+    }
+
+    /** Turn Meta's calling errors into a cause and a next step the business can act on. */
+    public static function callingError(string $message, WhatsAppPhoneNumber $number): string
+    {
+        // (#141000) "not a valid Cloud API number": Meta won't treat this number as a Cloud API number for calling.
+        if (str_contains($message, '141000') || str_contains(strtolower($message), 'not a valid cloud api number')) {
+            if (CoexistenceSyncService::isCoexistence($number)) {
+                return 'WhatsApp calls can\'t be turned on for '.$number->label.' because it is connected through the WhatsApp Business app (QR code). '
+                    .'Meta only allows calls on numbers that run fully on the Cloud API. Calls to this number keep ringing on the phone. '
+                    .'To take calls in WatNexus, connect a number through "Connect with Facebook" without the Business app.';
+            }
+
+            return 'Meta says '.$number->label.' is not a Cloud API number it can enable calls on. '
+                .'This happens with Meta test numbers, numbers not yet registered (finish the PIN/registration step under WhatsApp accounts), '
+                .'and countries where WhatsApp calling isn\'t available yet. ('.$message.')';
+        }
+
+        return $message.'. WhatsApp calling may not be available for this number or country yet.';
     }
 
     public function makeDefault(WhatsAppPhoneNumber $number)
