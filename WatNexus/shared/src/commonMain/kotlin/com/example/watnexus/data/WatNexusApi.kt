@@ -26,6 +26,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -189,6 +190,23 @@ class WatNexusApi(
                 put("phone", phone)
                 if (name.isNotBlank()) put("name", name.trim())
                 if (email.isNotBlank()) put("email", email.trim())
+            },
+        )
+
+    /** Add contacts picked from the phone (the server takes up to 500 per call). */
+    suspend fun syncContacts(country: String?, contacts: List<PhoneContact>): ContactSyncResult =
+        call(
+            HttpMethod.Post, "contacts/sync", ContactSyncResult.serializer(),
+            body = buildJsonObject {
+                if (!country.isNullOrBlank()) put("country", country.uppercase())
+                putJsonArray("contacts") {
+                    contacts.forEach { c ->
+                        add(buildJsonObject {
+                            put("phone", c.phone)
+                            if (c.name.isNotBlank()) put("name", c.name.take(255))
+                        })
+                    }
+                }
             },
         )
 

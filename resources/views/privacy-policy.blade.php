@@ -8,7 +8,7 @@
         <div class="wrap">
             <span class="kicker">Legal</span>
             <h1>Privacy Policy</h1>
-            <p class="meta">Last updated: December 14, 2026</p>
+            <p class="meta">Last updated: December 16, 2026</p>
         </div>
     </section>
 
@@ -43,7 +43,8 @@
                 <li><strong>Signing in</strong> — your email and password are sent to WatNexus to sign you in and are not stored on the phone. The app stores a sign-in token for that device and your selected company; signing out deletes the token from the phone and revokes it on our servers. We record the device model name with the token so you can recognise the session.</li>
                 <li><strong>Business data</strong> — chats, messages, contacts and campaigns are loaded from your company's WatNexus account and shown in the app. They are the same data described in section 2 and are not kept on the phone beyond a temporary in-memory cache while the app is open.</li>
                 <li><strong>Photos, videos, files and camera</strong> — the app reads a photo, video or document only when you choose one to send, and uses the camera only when you take a photo to send. The file is uploaded to WatNexus and delivered to the customer through the WhatsApp Business API. The app does not scan or upload anything else from your device.</li>
-                <li><strong>What the app does not do</strong> — no advertising, no analytics or tracking SDKs, no location, no access to your phone's contacts, SMS or call log, and no data is sold or shared for advertising.</li>
+                <li><strong>Contacts on your phone</strong> — only if you tap "Add contacts from this phone" and allow Contacts access, the Android app reads the names and phone numbers in your phone's address book and shows them to you. Only the contacts you select are sent to your company's WatNexus account, at that moment; nothing else from your address book is uploaded and there is no background syncing. You can turn Contacts access off at any time in your phone's settings.</li>
+                <li><strong>What the app does not do</strong> — no advertising, no analytics or tracking SDKs, no location, no access to SMS or call log, and no data is sold or shared for advertising.</li>
                 <li><strong>Backups</strong> — the sign-in token is excluded from Android cloud backups and device transfers, so you sign in again on a new phone.</li>
                 <li><strong>Deleting data</strong> — uninstalling the app removes everything it stored on the phone. To delete your account and its data, follow our <a href="{{ route('data-deletion') }}">data deletion instructions</a>.</li>
             </ul>

@@ -23,6 +23,12 @@
  */
 
 declare(strict_types=1);
+use App\Models\User;
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\Hash;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
+use Symfony\Component\Console\Output\BufferedOutput;
 
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
@@ -283,7 +289,7 @@ const WN_BLOCKED = [
     // Interactive or never-ending: they would hang the web request.
     'tinker', 'serve', 'queue:work', 'queue:listen', 'schedule:work', 'pail', 'horizon', 'reverb:start',
     'octane:start', 'octane:frankenphp', 'octane:roadrunner', 'octane:swoole', 'install:api', 'install:broadcasting',
-    'make:filament-user', 'db', 'docs', 'completion', '_complete',
+    'db', 'docs', 'completion', '_complete',
 ];
 
 const WN_DESTRUCTIVE = [
@@ -311,7 +317,7 @@ function wn_laravel()
     $_SERVER['argv'] ??= ['artisan'];
     require_once WN_BASE.'/vendor/autoload.php';
     $app = require WN_BASE.'/bootstrap/app.php';
-    $kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
+    $kernel = $app->make(Kernel::class);
     $kernel->bootstrap();
 
     return $kernel;
@@ -373,7 +379,7 @@ function wn_run_artisan(string $line, string $confirm): array
 
     @set_time_limit(600);
     @ignore_user_abort(true);
-    $output = new Symfony\Component\Console\Output\BufferedOutput;
+    $output = new BufferedOutput;
 
     $started = microtime(true);
     try {
@@ -522,15 +528,15 @@ function wn_set_super_admin(string $email, string $name, string $pass): array
         return ['ok' => false, 'output' => 'Use a password of at least 12 characters.'];
     }
     wn_laravel();
-    $role = Spatie\Permission\Models\Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
-    $user = App\Models\User::firstOrNew(['email' => strtolower($email)]);
+    $role = Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+    $user = User::firstOrNew(['email' => strtolower($email)]);
     $created = ! $user->exists;
     $user->name = $name !== '' ? $name : ($user->name ?: 'Super Admin');
-    $user->password = Illuminate\Support\Facades\Hash::make($pass);
+    $user->password = Hash::make($pass);
     $user->email_verified_at ??= now();
     $user->save();
     $user->assignRole($role);
-    app(Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+    app(PermissionRegistrar::class)->forgetCachedPermissions();
     wn_log(($created ? 'created' : 'updated').' super admin '.$user->email);
 
     return ['ok' => true, 'output' => ($created ? 'Created' : 'Updated')." super admin {$user->email}. Sign in at /super-admin."];
@@ -633,25 +639,25 @@ $h = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 </head>
 <body>
 <div class="wrap">
-<?php if (! $authed): ?>
+<?php if (! $authed) { ?>
     <form class="panel login" method="post" autocomplete="off">
         <h1 style="margin:0;font-size:1.3rem">WatNexus <span style="color:var(--green)">installer</span></h1>
         <p class="muted" style="margin:0">Sign in with INSTALLER_PASSWORD from .env.</p>
-        <?php if ($locked): ?><div class="error">Too many failed attempts. Try again later.</div>
-        <?php elseif ($loginError): ?><div class="error"><?= $h($loginError) ?></div><?php endif; ?>
+        <?php if ($locked) { ?><div class="error">Too many failed attempts. Try again later.</div>
+        <?php } elseif ($loginError) { ?><div class="error"><?= $h($loginError) ?></div><?php } ?>
         <input type="hidden" name="action" value="login">
         <input type="hidden" name="csrf" value="<?= $h($csrf) ?>">
         <label>Password <input type="password" name="password" required autofocus <?= $locked ? 'disabled' : '' ?>></label>
-        <?php if ($totpSecret !== ''): ?>
+        <?php if ($totpSecret !== '') { ?>
             <label>Authenticator code <input class="mono" name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" required placeholder="123 456" <?= $locked ? 'disabled' : '' ?>>
                 <small>The 6-digit code from your authenticator app for the INSTALLER_TOTP_SECRET in .env. Not set one up? Clear that line in .env.</small></label>
-        <?php endif; ?>
+        <?php } ?>
         <button class="primary" <?= $locked ? 'disabled' : '' ?>>Sign in</button>
         <p class="muted" style="margin:0">
             <?= $state['first_login_at'] ? 'Closes in '.$minutesLeft.' min.' : 'Opens for '.$ttlMinutes.' min after the first sign-in.' ?>
         </p>
     </form>
-<?php else: ?>
+<?php } else { ?>
     <header>
         <h1>WatNexus <span>installer</span></h1>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
@@ -660,12 +666,12 @@ $h = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         </div>
     </header>
 
-    <?php if ($totpSecret === ''): ?>
+    <?php if ($totpSecret === '') { ?>
         <div class="warn" style="margin-bottom:16px">
             <strong>Add a second factor:</strong> put <code>INSTALLER_TOTP_SECRET=<?= $h($suggestedTotp) ?></code> in .env and add the same secret to Google Authenticator / Authy (key type: time-based).
             Sign-in will then also ask for the 6-digit code. <?= $allowedIps ? '' : 'You can also limit the installer to your IP with INSTALLER_ALLOWED_IPS='.$h(wn_ip()).'.' ?>
         </div>
-    <?php endif; ?>
+    <?php } ?>
 
     <div class="grid">
         <div class="side">
@@ -676,7 +682,7 @@ $h = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
                     <button data-flow="update">Deploy update<small>migrate → clear → cache → restart queue</small></button>
                     <button data-run="migrate">Run migrations<small>migrate --force</small></button>
                     <button data-run="optimize:clear">Clear all caches<small>optimize:clear</small></button>
-                    <button data-flow="cache">Rebuild caches<small>optimize + filament + icons</small></button>
+                    <button data-flow="cache">Rebuild caches<small>optimize + views</small></button>
                     <button data-run="storage:link">Storage link<small>storage:link</small></button>
                     <button data-run="watnexus:check --offline">Check setup<small>watnexus:check</small></button>
                     <button data-run="queue:restart">Restart queue workers<small>queue:restart</small></button>
@@ -759,9 +765,9 @@ Production prompts are answered with --force automatically; commands that delete
     let hIndex = 0, busy = false;
 
     const FLOWS = {
-        install: ['@checks', 'key:generate', 'migrate', 'db:seed', 'storage:link', 'optimize:clear', 'optimize', 'filament:optimize', 'watnexus:check --offline'],
-        update: ['migrate', 'optimize:clear', 'optimize', 'filament:optimize', 'queue:restart'],
-        cache: ['optimize', 'filament:optimize', 'icons:cache'],
+        install: ['@checks', 'key:generate', 'migrate', 'db:seed', 'storage:link', 'optimize:clear', 'optimize', 'watnexus:check --offline'],
+        update: ['migrate', 'optimize:clear', 'optimize', 'queue:restart'],
+        cache: ['optimize', 'view:cache'],
     };
 
     function write(text, cls) {
@@ -830,7 +836,7 @@ Production prompts are answered with --force automatically; commands that delete
             }
             // In "install", an existing APP_KEY must be kept, so skip instead of asking.
             const ok = await runArtisan(step, { skipConfirmFor: name === 'install' ? ['key:generate'] : [] });
-            if (!ok && !['filament:optimize', 'icons:cache', 'watnexus:check'].includes(step.split(' ')[0])) {
+            if (!ok && !['watnexus:check'].includes(step.split(' ')[0])) {
                 write('Stopped at "' + step + '". Fix the error above, then continue.', 'err');
                 break;
             }
@@ -938,7 +944,7 @@ Production prompts are answered with --force automatically; commands that delete
     loadCommands();
 })();
 </script>
-<?php endif; ?>
+<?php } ?>
 </div>
 </body>
 </html>

@@ -68,7 +68,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @Composable
-fun ContactsTab(api: WatNexusApi, home: HomeState, navigator: Navigator, modifier: Modifier) {
+fun ContactsTab(api: WatNexusApi, home: HomeState, navigator: Navigator, modifier: Modifier, companyName: String? = null) {
     var contacts by remember { mutableStateOf<List<Contact>?>(null) }
     var total by remember { mutableStateOf(0) }
     var page by remember { mutableStateOf(1) }
@@ -91,7 +91,10 @@ fun ContactsTab(api: WatNexusApi, home: HomeState, navigator: Navigator, modifie
         }
     }
 
-    LaunchedEffect(home.contactSearch) {
+    var reloads by remember { mutableStateOf(0) }
+    val phoneSync = rememberPhoneContactsSync(api, companyName) { reloads++ }
+
+    LaunchedEffect(home.contactSearch, reloads) {
         if (home.contactSearch.isNotEmpty()) delay(400)
         load()
     }
@@ -113,6 +116,13 @@ fun ContactsTab(api: WatNexusApi, home: HomeState, navigator: Navigator, modifie
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             )
+            phoneSync.start?.let { start ->
+                TextButton(onClick = start, modifier = Modifier.padding(horizontal = 4.dp)) {
+                    Icon(AppIcons.Contacts, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add contacts from this phone")
+                }
+            }
             ErrorBar(error) { error = null }
 
             val list = contacts
@@ -120,7 +130,7 @@ fun ContactsTab(api: WatNexusApi, home: HomeState, navigator: Navigator, modifie
                 list == null -> Loading()
                 list.isEmpty() -> EmptyState(
                     if (home.contactSearch.isNotBlank()) "No contacts match “${home.contactSearch}”" else "No contacts yet",
-                    "Contacts are added when customers message you, or tap + to save one.",
+                    if (phoneSync.start != null) "Contacts are added when customers message you. Tap + to save one, or add them from this phone." else "Contacts are added when customers message you, or tap + to save one.",
                 )
                 else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     items(list, key = { it.id }) { contact ->

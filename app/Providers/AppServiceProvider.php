@@ -2,8 +2,11 @@
 
 namespace App\Providers;
 
+use App\Models\Conversation;
+use App\Models\Message;
 use App\Support\ApiResponse;
 use App\Support\CompanyContext;
+use App\Support\Realtime\Live;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -25,9 +28,28 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // Chat attachments: WhatsApp accepts video/audio/documents up to 16 MB.
-        config(['livewire.temporary_file_upload.rules' => ['required', 'file', 'max:16384']]);
 
         $this->configureRateLimiting();
+        $this->configureLiveUpdates();
+    }
+
+    /**
+     * Open chat screens update instantly when messages arrive, are sent or
+     * change status. Campaign sends are left out (thousands at once); their
+     * chats refresh on the next poll.
+     */
+    protected function configureLiveUpdates(): void
+    {
+        $push = function (Message $message) {
+            if (empty($message->metadata['campaign_id'])) {
+                Live::inbox($message->company_id, $message->conversation_id);
+            }
+        };
+
+        Message::created($push);
+        Message::updated(fn ($m) => $m->wasChanged(['status', 'read_at']) ? $push($m) : null);
+        Conversation::updated(fn ($c) => $c->wasChanged(['status', 'unread_count', 'assigned_to'])
+            ? Live::inbox($c->company_id, $c->id, 'conversation') : null);
     }
 
     /**

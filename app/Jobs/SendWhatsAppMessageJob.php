@@ -168,6 +168,11 @@ class SendWhatsAppMessageJob implements ShouldQueue
             return $sendMedia->handle($this->phoneNumber, $to, $mediaId, $message->type, $options);
         }
 
+        // Interactive messages (e.g. asking the customer to allow calls).
+        if ($message->type === 'interactive' && ! empty($message->metadata['interactive'])) {
+            return $sendText->interactive($this->phoneNumber, $to, $message->metadata['interactive']);
+        }
+
         return $sendText->handle(
             $this->phoneNumber,
             $to,

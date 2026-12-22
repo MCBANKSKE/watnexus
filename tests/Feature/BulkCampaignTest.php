@@ -14,6 +14,7 @@ use App\Models\WebhookEvent;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppPhoneNumber;
 use App\Services\ApiKey\ApiKeyService;
+use App\Services\Campaign\SendCampaignService;
 use App\Services\Contacts\ContactImportService;
 use App\Support\CompanyContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -148,7 +149,7 @@ class BulkCampaignTest extends TestCase
         ]);
         $campaign->contacts()->attach($contact->id);
 
-        app(\App\Services\Campaign\SendCampaignService::class)->handle($campaign);
+        app(SendCampaignService::class)->handle($campaign);
 
         $campaign->refresh();
         $this->assertSame(1, $campaign->failed_count);
@@ -167,7 +168,7 @@ class BulkCampaignTest extends TestCase
         $campaign->contacts()->attach($contact->id);
 
         $this->expectExceptionMessage('needs 2 body variable(s)');
-        app(\App\Services\Campaign\SendCampaignService::class)->handle($campaign);
+        app(SendCampaignService::class)->handle($campaign);
     }
 
     public function test_scheduled_campaigns_are_sent_when_due(): void
@@ -200,5 +201,24 @@ class BulkCampaignTest extends TestCase
         $this->assertDatabaseHas('contacts', ['phone' => '254711000002', 'name' => 'John', 'company_id' => $this->company->id]);
         $this->assertDatabaseHas('contacts', ['phone' => '254711000001', 'name' => 'Jane', 'email' => 'jane@example.test']);
         $this->assertSame(2, $list->contacts()->count());
+    }
+
+    public function test_the_downloadable_sample_csv_imports_cleanly(): void
+    {
+        $result = app(ContactImportService::class)->import($this->company, public_path('samples/watnexus-contacts-sample.csv'), null, '254');
+
+        $this->assertSame(['created' => 4, 'updated' => 0, 'skipped' => 0], array_slice($result, 0, 3));
+        $this->assertDatabaseHas('contacts', ['phone' => '254701334870', 'name' => 'Grace Mwangi']);
+        $this->assertDatabaseHas('contacts', ['phone' => '447700900123', 'name' => 'Oliver Smith']);
+    }
+
+    public function test_import_window_shows_the_sample(): void
+    {
+        // Step 1 of the import dialog is the sample download.
+        $html = file_get_contents(resource_path('js/Components/ImportContacts.vue'));
+
+        $this->assertStringContainsString('Download sample CSV', $html);
+        $this->assertStringContainsString('samples/watnexus-contacts-sample.csv', $html);
+        $this->assertFileExists(public_path('samples/watnexus-contacts-sample.csv'));
     }
 }

@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\Chat;
 use App\Jobs\ProcessWebhookEventJob;
 use App\Jobs\SendWhatsAppMessageJob;
 use App\Models\Company;
@@ -13,14 +12,12 @@ use App\Models\User;
 use App\Models\WebhookEvent;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppPhoneNumber;
-use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
-use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -43,7 +40,6 @@ class ChatAttachmentsTest extends TestCase
         Storage::fake('local');
         config()->set('services.whatsapp.api_url', 'https://graph.example.test');
         config()->set('services.whatsapp.graph_version', 'v1.0');
-        Filament::setCurrentPanel('admin');
 
         $this->company = Company::create(['name' => 'Acme', 'status' => 'active']);
         $this->user = User::factory()->create(['is_superadmin' => true]);
@@ -95,9 +91,9 @@ class ChatAttachmentsTest extends TestCase
         Http::assertSent(fn (Request $r) => $r->hasHeader('Authorization', 'Bearer tok'));
 
         $this->actingAs($this->user)
-            ->get('/admin/chat?conversation='.$message->conversation_id)
+            ->getJson("/admin/chat/conversations/{$message->conversation_id}/messages")
             ->assertOk()
-            ->assertSee(route('messages.media', $message->id), false);
+            ->assertJsonPath('data.items.0.media_url', fn ($url) => str_contains($url, '/'.$message->id));
     }
 
     public function test_incoming_document_keeps_its_filename_and_downloads(): void
@@ -139,6 +135,11 @@ class ChatAttachmentsTest extends TestCase
         $this->actingAs($this->user)->get(route('messages.media', $message->id))->assertStatus(410);
     }
 
+    protected function sendFile(Message $inbound, UploadedFile $file, ?string $caption = null)
+    {
+        return $this->actingAs($this->user)->post("/admin/chat/conversations/{$inbound->conversation_id}/media", array_filter(['file' => $file, 'caption' => $caption]), ['Accept' => 'application/json']);
+    }
+
     public function test_agent_can_send_a_photo_with_a_caption(): void
     {
         Http::fake(['https://graph.example.test/v1.0/pn-1/media' => Http::response(['id' => 'uploaded-1'])]);
@@ -147,14 +148,8 @@ class ChatAttachmentsTest extends TestCase
         $inbound = $this->receive(['type' => 'text', 'text' => ['body' => 'Send me the menu']]);
         Queue::fake();
 
-        Livewire::actingAs($this->user)
-            ->test(Chat::class)
-            ->call('selectConversation', $inbound->conversation_id)
-            ->set('attachment', UploadedFile::fake()->image('menu.jpg', 600, 400))
-            ->set('message', "Here's our menu")
-            ->call('sendMessage')
-            ->assertHasNoErrors()
-            ->assertSet('attachment', null);
+        $this->actingAs($this->user)->post("/admin/chat/conversations/{$inbound->conversation_id}/media", ['file' => UploadedFile::fake()->image('menu.jpg', 600, 400), 'caption' => "Here's our menu"], ['Accept' => 'application/json'])
+            ->assertCreated();
 
         $sent = Message::withoutGlobalScopes()->where('direction', 'outbound')->firstOrFail();
         $this->assertSame('image', $sent->type);
@@ -176,11 +171,7 @@ class ChatAttachmentsTest extends TestCase
         $inbound = $this->receive(['type' => 'text', 'text' => ['body' => 'Hi']]);
         Queue::fake();
 
-        Livewire::actingAs($this->user)
-            ->test(Chat::class)
-            ->call('selectConversation', $inbound->conversation_id)
-            ->set('attachment', UploadedFile::fake()->create('quote.pdf', 120, 'application/pdf'))
-            ->call('sendMessage');
+        $this->sendFile($inbound, UploadedFile::fake()->create('quote.pdf', 120, 'application/pdf'))->assertCreated();
 
         $doc = Message::withoutGlobalScopes()->where('type', 'document')->firstOrFail();
         $this->assertSame('quote.pdf', $doc->media_filename);
@@ -188,11 +179,7 @@ class ChatAttachmentsTest extends TestCase
         // Make the customer's last message older than 24 hours.
         Message::withoutGlobalScopes()->where('direction', 'inbound')->update(['created_at' => now()->subDays(2)]);
 
-        Livewire::actingAs($this->user)
-            ->test(Chat::class)
-            ->call('selectConversation', $inbound->conversation_id)
-            ->set('attachment', UploadedFile::fake()->image('late.jpg'))
-            ->call('sendMessage');
+        $this->sendFile($inbound, UploadedFile::fake()->image('late.jpg'))->assertStatus(422);
 
         $this->assertSame(1, Message::withoutGlobalScopes()->where('direction', 'outbound')->count());
     }
@@ -220,22 +207,11 @@ class ChatAttachmentsTest extends TestCase
         $inbound = $this->receive(['type' => 'text', 'text' => ['body' => 'Hi']]);
         Queue::fake();
 
-        Livewire::actingAs($this->user)
-            ->test(Chat::class)
-            ->call('selectConversation', $inbound->conversation_id)
-            ->set('attachment', UploadedFile::fake()->image('menu.jpg'))
-            ->set('attachmentCaption', 'Menu for today')
-            ->call('sendMessage')
-            ->assertSet('attachmentCaption', '');
+        $this->sendFile($inbound, UploadedFile::fake()->image('menu.jpg'), 'Menu for today')->assertCreated();
 
         $this->assertSame('Menu for today', Message::withoutGlobalScopes()->where('type', 'image')->value('body'));
 
-        Livewire::actingAs($this->user)
-            ->test(Chat::class)
-            ->call('selectConversation', $inbound->conversation_id)
-            ->set('attachment', UploadedFile::fake()->create('note.mp3', 50, 'audio/mpeg'))
-            ->set('attachmentCaption', 'Listen to this')
-            ->call('sendMessage');
+        $this->sendFile($inbound, UploadedFile::fake()->create('note.mp3', 50, 'audio/mpeg'), 'Listen to this')->assertCreated();
 
         $audio = Message::withoutGlobalScopes()->where('type', 'audio')->firstOrFail();
         $this->assertNull($audio->body);
@@ -247,16 +223,13 @@ class ChatAttachmentsTest extends TestCase
         Http::fake();
         $inbound = $this->receive(['type' => 'text', 'text' => ['body' => 'Hi']]);
 
-        $page = Livewire::actingAs($this->user)
-            ->test(Chat::class)
-            ->call('selectConversation', $inbound->conversation_id)
-            ->assertSee('Customer details')
-            ->assertSee('Opt out (block)');
+        $chat = "/admin/chat/conversations/{$inbound->conversation_id}";
+        $this->actingAs($this->user)->getJson("{$chat}/details")->assertOk()->assertJsonPath('data.received', 1)->assertJsonPath('data.contact.blocked', false);
 
-        $page->call('toggleBlocked');
+        $this->actingAs($this->user)->postJson("{$chat}/block")->assertOk();
         $this->assertSame('blocked', Contact::withoutGlobalScopes()->value('status'));
 
-        $page->call('toggleBlocked');
+        $this->actingAs($this->user)->postJson("{$chat}/block")->assertOk();
         $this->assertSame('active', Contact::withoutGlobalScopes()->value('status'));
     }
 }

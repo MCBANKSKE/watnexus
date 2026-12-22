@@ -16,7 +16,7 @@ class GenerateModelPermissions extends Command
     public function handle(): void
     {
         $modelPath = app_path('Models');
-        $widgetPath = app_path('Filament/Widgets');
+        $widgetPath = app_path('Widgets');
 
         $modelFiles = File::exists($modelPath) ? File::allFiles($modelPath) : [];
         $widgetFiles = File::exists($widgetPath) ? File::allFiles($widgetPath) : [];

@@ -1,11 +1,40 @@
 @import 'tailwindcss';
 
-@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
-@source '../../storage/framework/views/*.php';
-@source '../**/*.blade.php';
-@source '../**/*.js';
+@source '../js/**/*.vue';
+@source '../js/**/*.js';
+@source '../views/app.blade.php';
+
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+    --color-brand-50: oklch(0.98 0.02 145);
+    --color-brand-100: oklch(0.95 0.05 145);
+    --color-brand-200: oklch(0.90 0.09 145);
+    --color-brand-300: oklch(0.84 0.14 145);
+    --color-brand-400: oklch(0.76 0.18 145);
+    --color-brand-500: oklch(0.68 0.20 145);
+    --color-brand-600: oklch(0.60 0.18 145);
+    --color-brand-700: oklch(0.52 0.15 145);
+    --color-brand-800: oklch(0.44 0.12 145);
+    --color-brand-900: oklch(0.36 0.09 145);
+    --color-accent-500: oklch(0.76 0.19 75);
+    --color-accent-600: oklch(0.69 0.18 70);
+}
+
+@layer base {
+    html, body, #app { height: 100%; }
+    body { @apply bg-gray-50 text-gray-900 antialiased dark:bg-gray-950 dark:text-gray-100; font-size: 14px; }
+    [v-cloak] { display: none; }
+}
+
+@layer components {
+    .card { @apply rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900; }
+    .input { @apply block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm outline-none placeholder:text-gray-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100; }
+    .label { @apply mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300; }
+    .hint { @apply mt-1 text-xs text-gray-500 dark:text-gray-400; }
+    .error { @apply mt-1 text-xs font-medium text-red-600 dark:text-red-400; }
+    .link { @apply font-medium text-brand-700 hover:underline dark:text-brand-400; }
+    .th { @apply px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400; }
+    .td { @apply px-4 py-3 align-middle text-sm; }
 }

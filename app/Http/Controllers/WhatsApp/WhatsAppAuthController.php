@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers\WhatsApp;
 
-use App\Filament\Resources\WhatsAppAccounts\WhatsAppAccountResource;
 use App\Http\Controllers\Controller;
 use App\Services\WhatsApp\Authentication\EmbeddedSignupService;
+use App\Support\MetaBilling;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -26,8 +26,8 @@ class WhatsAppAuthController extends Controller
 
         return view('whatsapp.connect', [
             'company' => $company,
-            'accountsUrl' => WhatsAppAccountResource::getUrl('index', panel: 'admin'),
-            'manualUrl' => WhatsAppAccountResource::getUrl('create', panel: 'admin'),
+            'accountsUrl' => url('/admin/whatsapp-accounts'),
+            'manualUrl' => url('/admin/whatsapp-accounts?manual=1'),
             'appId' => config('services.whatsapp.app_id'),
             'configId' => config('services.whatsapp.oauth_config_id'),
             'graphVersion' => config('services.whatsapp.graph_version', 'v27.0'),
@@ -78,7 +78,7 @@ class WhatsAppAuthController extends Controller
 
         $connected = collect($result['numbers'])->where('status', 'connected')->count();
 
-        \App\Support\MetaBilling::notifyNextStep();
+        MetaBilling::notifyNextStep();
 
         return response()->json([
             'success' => true,
@@ -89,7 +89,7 @@ class WhatsAppAuthController extends Controller
                 $connected
             ),
             'warnings' => $result['warnings'],
-            'redirect' => WhatsAppAccountResource::getUrl('index', panel: 'admin'),
+            'redirect' => url('/admin/whatsapp-accounts'),
         ]);
     }
 }

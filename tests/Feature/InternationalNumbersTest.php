@@ -2,8 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\Chat;
-use App\Filament\Resources\Contacts\Pages\CreateContact;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Country;
@@ -12,10 +10,8 @@ use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppPhoneNumber;
 use App\Support\Countries;
 use App\Support\Phone;
-use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
-use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -52,7 +48,6 @@ class InternationalNumbersTest extends TestCase
         $account = WhatsAppAccount::create(['company_id' => $company->id, 'business_account_id' => 'waba-1', 'name' => 'Acme', 'status' => 'connected', 'access_token' => 'tok']);
         WhatsAppPhoneNumber::create(['company_id' => $company->id, 'whatsapp_account_id' => $account->id, 'phone_number_id' => 'pn-1', 'phone_number' => '+254 700 000000', 'status' => 'connected', 'is_default' => true]);
 
-        Filament::setCurrentPanel('admin');
     }
 
     public function test_phone_normalisation_for_a_chosen_country(): void
@@ -75,46 +70,22 @@ class InternationalNumbersTest extends TestCase
 
     public function test_new_chat_with_customers_in_other_countries(): void
     {
-        Livewire::actingAs($this->user)
-            ->test(Chat::class)
-            ->call('openNewChat')
-            ->assertSet('newChatCountry', 'KE')
-            ->set('newChatCountry', 'GB')
-            ->set('newChatPhone', '07911 123456')
-            ->set('newChatName', 'Oliver')
-            ->call('startNewChat')
-            ->assertHasNoErrors()
-            ->assertSee('United Kingdom');
+        $this->actingAs($this->user)->get('/admin/chat')->assertInertia(fn ($page) => $page->where('countries', fn ($c) => collect($c)->contains('value', 'GB')));
 
+        $this->actingAs($this->user)->postJson('/admin/chat/conversations', ['country' => 'GB', 'phone' => '07911 123456', 'name' => 'Oliver'])->assertOk();
         $this->assertDatabaseHas('contacts', ['phone' => '447911123456', 'name' => 'Oliver']);
 
         // A full international number wins over the selected country.
-        Livewire::actingAs($this->user)
-            ->test(Chat::class)
-            ->call('openNewChat')
-            ->set('newChatPhone', '+1 415 555 0100')
-            ->call('startNewChat')
-            ->assertHasNoErrors();
-
+        $this->actingAs($this->user)->postJson('/admin/chat/conversations', ['country' => 'KE', 'phone' => '+1 415 555 0100'])->assertOk();
         $this->assertDatabaseHas('contacts', ['phone' => '14155550100']);
     }
 
     public function test_contact_form_saves_numbers_for_the_selected_country(): void
     {
-        Livewire::actingAs($this->user)
-            ->test(CreateContact::class)
-            ->fillForm(['name' => 'Ada', 'phone_country' => 'NG', 'phone' => '0803 123 4567', 'status' => 'active'])
-            ->call('create')
-            ->assertHasNoFormErrors();
-
+        $this->actingAs($this->user)->post('/admin/contacts', ['name' => 'Ada', 'country' => 'NG', 'phone' => '0803 123 4567', 'status' => 'active'])->assertSessionHasNoErrors();
         $this->assertDatabaseHas('contacts', ['phone' => '2348031234567', 'name' => 'Ada']);
 
-        Livewire::actingAs($this->user)
-            ->test(CreateContact::class)
-            ->fillForm(['name' => 'Duplicate', 'phone_country' => 'NG', 'phone' => '+234 803 123 4567', 'status' => 'active'])
-            ->call('create')
-            ->assertHasFormErrors(['phone']);
-
+        $this->actingAs($this->user)->post('/admin/contacts', ['name' => 'Duplicate', 'country' => 'NG', 'phone' => '+234 803 123 4567', 'status' => 'active'])->assertSessionHasErrors('phone');
         $this->assertSame(1, Contact::where('phone', '2348031234567')->count());
     }
 }

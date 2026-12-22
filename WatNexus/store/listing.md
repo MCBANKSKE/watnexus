@@ -36,6 +36,7 @@ REPLY ON THE GO
 CONTACTS ON HAND
 • Search all your contacts, see their lists and past conversations
 • Add new contacts and start a chat in a couple of taps
+• Add customers saved on your phone: pick which contacts to bring into WatNexus
 • Block numbers that shouldn't reach you
 
 CAMPAIGNS FROM YOUR PHONE (admins)

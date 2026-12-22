@@ -28,7 +28,7 @@ class VerifyRole
                 return $next($request);
             }
 
-            return redirect('/');
+            abort(403);
         }
 
         // /admin is restricted to company admins (is_superadmin flag) or users with the admin role

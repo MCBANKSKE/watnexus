@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\Chat;
 use App\Jobs\SendWhatsAppMessageJob;
 use App\Models\Campaign;
 use App\Models\Company;
@@ -14,13 +13,12 @@ use App\Models\MessageTemplate;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppPhoneNumber;
-use Filament\Facades\Filament;
+use App\Services\Billing\BillingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
-use Livewire\Livewire;
 use Tests\TestCase;
 
 class MobileApiTest extends TestCase
@@ -320,21 +318,59 @@ class MobileApiTest extends TestCase
 
     public function test_web_inbox_can_filter_by_number(): void
     {
-        Filament::setCurrentPanel('admin');
         $this->chat($this->sales, 'Jane', '254711000001');
         $this->chat($this->support, 'Otieno', '254711000002');
 
-        Livewire::actingAs($this->admin)
-            ->test(Chat::class)
-            ->set('filter', 'all')
-            ->assertSee('All numbers')
-            ->assertSee('Jane')
-            ->assertSee('Otieno')
-            ->call('setNumber', $this->support->id)
-            ->assertSet('numberId', $this->support->id)
-            ->assertSee('Otieno')
-            ->assertDontSee('Jane')
-            ->call('setNumber', null)
-            ->assertSee('Jane');
+        $this->actingAs($this->admin)->get('/admin/chat')->assertInertia(fn ($page) => $page->has('numbers', 2));
+        $this->actingAs($this->admin)->getJson('/admin/chat/conversations')->assertJsonFragment(['name' => 'Jane'])->assertJsonFragment(['name' => 'Otieno']);
+        $this->actingAs($this->admin)->getJson('/admin/chat/conversations?number='.$this->support->id)->assertJsonFragment(['name' => 'Otieno'])->assertJsonMissing(['name' => 'Jane']);
+    }
+
+    public function test_phone_contacts_sync_adds_new_numbers_without_overwriting_names(): void
+    {
+        Contact::create(['company_id' => $this->company->id, 'name' => 'Amina (VIP)', 'phone' => '254712345678', 'status' => 'active']);
+        Contact::create(['company_id' => $this->company->id, 'name' => null, 'phone' => '254733912450', 'status' => 'active']);
+
+        $this->postJson('/api/mobile/v1/contacts/sync', ['country' => 'KE', 'contacts' => [
+            ['name' => 'Amina Wanjiru', 'phone' => '0712 345 678'],
+            ['name' => 'Brian Otieno', 'phone' => '+254 733 912 450'],
+            ['name' => 'Grace Mwangi', 'phone' => '0701334870'],
+            ['name' => 'Grace (work)', 'phone' => '+254701334870'],
+            ['name' => 'Oliver', 'phone' => '+44 7700 900123'],
+            ['name' => 'Short code', 'phone' => '100'],
+        ]], $this->token())
+            ->assertOk()
+            ->assertJsonPath('data.created', 2)
+            ->assertJsonPath('data.updated', 1)
+            ->assertJsonPath('data.unchanged', 1)
+            ->assertJsonPath('data.invalid', 1);
+
+        $this->assertDatabaseHas('contacts', ['company_id' => $this->company->id, 'phone' => '254712345678', 'name' => 'Amina (VIP)']);
+        $this->assertDatabaseHas('contacts', ['company_id' => $this->company->id, 'phone' => '254733912450', 'name' => 'Brian Otieno']);
+        $this->assertDatabaseHas('contacts', ['company_id' => $this->company->id, 'phone' => '254701334870', 'name' => 'Grace Mwangi']);
+        $this->assertDatabaseHas('contacts', ['company_id' => $this->company->id, 'phone' => '447700900123']);
+    }
+
+    public function test_phone_contacts_sync_respects_the_plan_contact_limit(): void
+    {
+        $this->partialMock(BillingService::class, fn ($mock) => $mock->shouldReceive('usage')->andReturn([
+            'contacts' => ['label' => 'Contacts', 'used' => 9, 'limit' => 10],
+        ]));
+
+        $this->postJson('/api/mobile/v1/contacts/sync', ['country' => 'KE', 'contacts' => [
+            ['name' => 'One', 'phone' => '0711000001'],
+            ['name' => 'Two', 'phone' => '0711000002'],
+        ]], $this->token())
+            ->assertOk()
+            ->assertJsonPath('data.created', 1)
+            ->assertJsonPath('data.over_limit', 1)
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'contact limit'));
+    }
+
+    public function test_phone_contacts_sync_rejects_oversized_batches(): void
+    {
+        $contacts = array_fill(0, 501, ['name' => 'X', 'phone' => '0711000001']);
+
+        $this->postJson('/api/mobile/v1/contacts/sync', ['contacts' => $contacts], $this->token())->assertStatus(422);
     }
 }

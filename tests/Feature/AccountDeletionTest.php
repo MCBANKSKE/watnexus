@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\AccountSettings;
 use App\Models\Campaign;
 use App\Models\Company;
 use App\Models\Contact;
@@ -16,11 +15,9 @@ use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppPhoneNumber;
 use App\Services\Account\AccountDeletionService;
 use App\Services\ApiKey\ApiKeyService;
-use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
-use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -103,27 +100,14 @@ class AccountDeletionTest extends TestCase
         Http::fake(['*' => Http::response(['success' => true])]);
         [$company, $user] = $this->companyWithData('Acme');
 
-        $this->actingAs($user)->get('/admin/account')->assertOk()->assertSee('Delete account');
+        $this->actingAs($user)->get('/admin/account')->assertOk()->assertInertia(fn ($page) => $page->component('Account'));
 
-        Filament::setCurrentPanel('admin');
-
-        Livewire::actingAs($user)
-            ->test(AccountSettings::class)
-            ->callAction('deleteAccount', data: ['password' => 'wrong-password', 'confirmation' => 'DELETE'])
-            ->assertHasActionErrors(['password']);
-
+        $this->actingAs($user)->delete('/admin/account', ['password' => 'wrong-password', 'confirmation' => 'DELETE'])->assertSessionHasErrors('password');
         $this->assertDatabaseHas('users', ['id' => $user->id]);
 
-        Livewire::actingAs($user)
-            ->test(AccountSettings::class)
-            ->callAction('deleteAccount', data: ['password' => 'supersecret1', 'confirmation' => 'nope'])
-            ->assertHasActionErrors(['confirmation']);
+        $this->actingAs($user)->delete('/admin/account', ['password' => 'supersecret1', 'confirmation' => 'nope'])->assertSessionHasErrors('confirmation');
 
-        Livewire::actingAs($user)
-            ->test(AccountSettings::class)
-            ->callAction('deleteAccount', data: ['password' => 'supersecret1', 'confirmation' => 'DELETE'])
-            ->assertHasNoActionErrors()
-            ->assertRedirect(route('home'));
+        $this->actingAs($user)->delete('/admin/account', ['password' => 'supersecret1', 'confirmation' => 'DELETE'])->assertRedirect(route('home'));
 
         $this->assertDatabaseMissing('users', ['id' => $user->id]);
         $this->assertDatabaseMissing('companies', ['id' => $company->id]);

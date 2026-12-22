@@ -24,6 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
         web: __DIR__.'/../routes/web.php',
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
+        channels: __DIR__.'/../routes/channels.php',
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
@@ -36,6 +37,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'company.admin' => \App\Http\Middleware\EnsureCompanyAdmin::class,
             'mobile.company' => \App\Http\Middleware\SetMobileCompany::class,
             'mobile.admin' => \App\Http\Middleware\EnsureMobileAdmin::class,
+            'web.company' => \App\Http\Middleware\SetWebCompany::class,
+            'inertia' => \App\Http\Middleware\HandleInertiaRequests::class,
         ]);
 
         // Pick the tenant before route-model binding, so a chat, contact or
@@ -43,6 +46,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(
             before: \Illuminate\Routing\Middleware\SubstituteBindings::class,
             prepend: \App\Http\Middleware\SetMobileCompany::class,
+        );
+        $middleware->prependToPriorityList(
+            before: \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            prepend: \App\Http\Middleware\SetWebCompany::class,
         );
 
         $middleware->api(append: [

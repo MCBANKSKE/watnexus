@@ -2,13 +2,11 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Resources\Campaigns\Actions\CampaignActions;
-use App\Filament\Resources\Campaigns\Pages\CreateCampaign;
-use App\Filament\Widgets\GettingStartedWidget;
 use App\Models\Campaign;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\ContactList;
+use App\Models\Conversation;
 use App\Models\Country;
 use App\Models\Message;
 use App\Models\MessageTemplate;
@@ -17,10 +15,8 @@ use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppPhoneNumber;
 use App\Support\MetaBilling;
 use App\Support\WhatsAppPricing;
-use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
-use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -44,7 +40,6 @@ class WhatsAppPricingTest extends TestCase
             ]);
         }
         Cache::flush();
-        Filament::setCurrentPanel('admin');
 
         $this->company = Company::create(['name' => 'Acme', 'status' => 'active']);
         $this->user = User::factory()->create(['is_superadmin' => true]);
@@ -88,11 +83,9 @@ class WhatsAppPricingTest extends TestCase
     {
         $this->actingAs($this->user);
 
-        Livewire::test(GettingStartedWidget::class)
-            ->assertSee('Add a payment method in WhatsApp Manager')
-            ->assertSee("I've added it", false)
-            ->call('confirmPaymentMethod')
-            ->assertNotified();
+        $this->get('/admin')->assertInertia(fn ($page) => $page->where('steps', fn ($steps) => collect($steps)->firstWhere('key', 'payment')['done'] === false));
+        $this->post('/admin/payment-method-added')->assertSessionHas('success');
+        $this->get('/admin')->assertInertia(fn ($page) => $page->where('steps', fn ($steps) => collect($steps)->firstWhere('key', 'payment')['done'] === true));
 
         $this->assertNotNull($this->company->fresh()->settings['meta_payment_method_confirmed_at'] ?? null);
         $this->assertTrue(MetaBilling::paymentMethodLikelyAdded());
@@ -106,20 +99,17 @@ class WhatsAppPricingTest extends TestCase
         $account = WhatsAppAccount::create(['company_id' => $this->company->id, 'business_account_id' => 'w1', 'name' => 'A', 'status' => 'connected', 'access_token' => 't']);
         $number = WhatsAppPhoneNumber::create(['company_id' => $this->company->id, 'whatsapp_account_id' => $account->id, 'phone_number_id' => 'p1', 'phone_number' => '+254700000000', 'status' => 'connected', 'is_default' => true]);
         $contact = Contact::create(['company_id' => $this->company->id, 'phone' => '254711000001']);
-        $conversation = \App\Models\Conversation::create(['company_id' => $this->company->id, 'whatsapp_phone_number_id' => $number->id, 'contact_id' => $contact->id, 'status' => 'open']);
+        $conversation = Conversation::create(['company_id' => $this->company->id, 'whatsapp_phone_number_id' => $number->id, 'contact_id' => $contact->id, 'status' => 'open']);
         Message::create(['company_id' => $this->company->id, 'conversation_id' => $conversation->id, 'whatsapp_phone_number_id' => $number->id, 'contact_id' => $contact->id, 'direction' => 'outbound', 'type' => 'template', 'status' => 'failed', 'error_code' => '131042', 'error_message' => 'Business eligibility payment issue']);
 
         $this->assertFalse(MetaBilling::paymentMethodLikelyAdded());
 
-        Livewire::test(GettingStartedWidget::class)
-            ->assertSee('Payment problem: Meta rejected 1 message this week')
-            ->assertSee('Fix in Meta billing');
+        $this->get('/admin')->assertInertia(fn ($page) => $page->where('paymentProblems', 1));
 
         // After fixing the card in Meta, confirming clears the old failures.
         $this->travel(1)->minutes();
-        Livewire::test(GettingStartedWidget::class)
-            ->call('confirmPaymentMethod')
-            ->assertDontSee('Payment problem');
+        $this->post('/admin/payment-method-added');
+        $this->get('/admin')->assertInertia(fn ($page) => $page->where('paymentProblems', 0));
         $this->assertTrue(MetaBilling::paymentMethodLikelyAdded());
     }
 
@@ -134,17 +124,14 @@ class WhatsAppPricingTest extends TestCase
         }
         $list->contacts()->attach(Contact::create(['company_id' => $this->company->id, 'phone' => '254711000009', 'status' => 'blocked']));
 
-        Livewire::test(CreateCampaign::class)
-            ->fillForm(['name' => 'Promo', 'message_template_id' => $template->id, 'contactLists' => [$list->id]])
-            ->assertSee('Estimated Meta cost')
-            ->assertSee('3 marketing messages ≈ $0.0675');
+        $this->getJson('/admin/campaigns/estimate?template_id='.$template->id.'&lists[]='.$list->id)->assertOk()
+            ->assertJsonPath('data.recipients', 3)
+            ->assertJsonPath('data.summary', fn ($s) => str_contains($s, '3 marketing messages ≈ $0.0675'))
+            ->assertJsonPath('data.payment_method', false);
 
         $campaign = Campaign::create(['company_id' => $this->company->id, 'created_by' => $this->user->id, 'name' => 'Promo', 'message_template_id' => $template->id, 'status' => 'draft']);
         $campaign->contactLists()->attach($list);
 
-        $text = (string) CampaignActions::sendDescription($campaign);
-        $this->assertStringContainsString('Estimated cost:', $text);
-        $this->assertStringContainsString('3 marketing messages', $text);
-        $this->assertStringContainsString('payment method', $text);
+        $this->get("/admin/campaigns/{$campaign->id}")->assertInertia(fn ($page) => $page->where('sendNote.recipients', 3)->where('sendNote.summary', fn ($s) => str_contains($s, '3 marketing messages')));
     }
 }

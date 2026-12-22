@@ -7,6 +7,8 @@ use App\Services\WhatsApp\Webhooks\ProcessWhatsAppWebhookService;
 use App\Services\WhatsApp\Webhooks\VerifyWebhookSignatureService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Receive WhatsApp Cloud API webhooks from Meta.
@@ -40,12 +42,18 @@ class WhatsAppWebhookController extends Controller
     public function receive(Request $request)
     {
         if (! $this->verifySignature->verify($request)) {
-            // Always ack to avoid Meta retries when the signature is invalid.
+            // Remember it so the setup check can say why messages are missing:
+            // almost always WHATSAPP_APP_SECRET doesn't match the Meta app that sends the webhooks.
+            Cache::increment('watnexus:webhook-bad-signature');
+            Cache::forever('watnexus:webhook-bad-signature-at', now()->toIso8601String());
+            Log::warning('WhatsApp webhook rejected: the signature does not match WHATSAPP_APP_SECRET.');
+
             return response('Invalid signature.', 403);
         }
 
         // Stores each change and queues it for processing.
         $events = $this->processWebhook->handle($request->json()->all());
+        Cache::forever('watnexus:webhook-good-at', now()->toIso8601String());
 
         return response()->json([
             'success' => true,

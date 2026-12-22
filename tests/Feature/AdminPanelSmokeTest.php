@@ -6,6 +6,7 @@ use App\Models\Campaign;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\ContactList;
+use App\Models\Conversation;
 use App\Models\MessageTemplate;
 use App\Models\User;
 use App\Models\WhatsAppAccount;
@@ -50,7 +51,7 @@ class AdminPanelSmokeTest extends TestCase
 
         // Contacts created from replies / the API have no name.
         $nameless = Contact::create(['company_id' => $company->id, 'phone' => '254722000002', 'status' => 'active']);
-        $conversation = \App\Models\Conversation::create(['company_id' => $company->id, 'whatsapp_phone_number_id' => WhatsAppPhoneNumber::query()->value('id'), 'contact_id' => $nameless->id, 'status' => 'open']);
+        $conversation = Conversation::create(['company_id' => $company->id, 'whatsapp_phone_number_id' => WhatsAppPhoneNumber::query()->value('id'), 'contact_id' => $nameless->id, 'status' => 'open']);
         $otherUser = User::factory()->create(['name' => 'Someone From Another Company']);
 
         Contact::create(['company_id' => $other->id, 'name' => 'Secret Other Customer', 'phone' => '254799999999', 'status' => 'active']);
@@ -59,38 +60,44 @@ class AdminPanelSmokeTest extends TestCase
 
         foreach ([
             '/admin',
-            '/admin/whats-app-accounts',
-            "/admin/whats-app-accounts/{$account->id}",
-            '/admin/whats-app-accounts/create',
-            '/admin/message-templates',
-            '/admin/message-templates/create',
-            "/admin/message-templates/{$template->id}",
+            '/admin/chat',
+            '/admin/calls',
+            '/admin/contacts',
+            '/admin/contacts/create',
+            "/admin/contacts/{$contact->id}/edit",
             '/admin/contact-lists',
-            '/admin/contact-lists/create',
-            "/admin/contact-lists/{$list->id}/edit",
+            "/admin/contact-lists/{$list->id}",
+            '/admin/templates',
+            '/admin/templates/create',
+            "/admin/templates/{$template->id}",
             '/admin/campaigns',
             '/admin/campaigns/create',
             "/admin/campaigns/{$campaign->id}",
             "/admin/campaigns/{$campaign->id}/edit",
-            '/admin/api-keys',
-            '/admin/conversations',
-            '/admin/conversations/create',
-            "/admin/conversations/{$conversation->id}",
-            "/admin/conversations/{$conversation->id}/edit",
-            '/admin/chat',
-            '/admin/account',
+            '/admin/history',
+            '/admin/phone-numbers',
+            '/admin/whatsapp-accounts',
             '/admin/business-profile',
+            '/admin/team',
+            '/admin/billing',
+            '/admin/api-keys',
+            '/admin/account',
         ] as $url) {
-            $this->get($url)->assertOk();
+            $response = $this->get($url);
+            $this->assertSame(200, $response->status(), "{$url} returned {$response->status()}: ".substr((string) $response->exception?->getMessage(), 0, 300));
         }
 
-        $this->get('/admin/conversations')->assertSee('+254722000002');
-        $this->get('/admin/conversations/create')->assertDontSee('Someone From Another Company');
+        $this->get('/admin/history')->assertSee('+254722000002')->assertDontSee('Someone From Another Company');
+        $this->get('/admin/team')->assertDontSee('Someone From Another Company');
 
         $this->get('/admin/contacts')
             ->assertOk()
             ->assertSee('Jane Customer')
             ->assertDontSee('Secret Other Customer');
+
+        // Another company's records are not reachable by id.
+        $foreign = Contact::withoutGlobalScopes()->where('company_id', $other->id)->firstOrFail();
+        $this->get("/admin/contacts/{$foreign->id}/edit")->assertNotFound();
     }
 
     /**

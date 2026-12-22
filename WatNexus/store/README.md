@@ -12,7 +12,7 @@ Everything needed for the Play Store lives here:
 | | |
 |---|---|
 | Application ID | `com.watnexus.app` (permanent: it can never change after the first upload) |
-| Version | `versionName 1.0.0`, `versionCode 1` (in `androidApp/build.gradle.kts`) |
+| Version | `versionName 1.1.0`, `versionCode 2` (in `androidApp/build.gradle.kts`) |
 | Target / compile SDK | 37. Play requires API 35+ for new apps today, so this is ahead of the rule. |
 | Min SDK | 24 (Android 7.0), with core-library desugaring for `java.time` |
 | Release build | not debuggable; R8 shrinking **off** for 1.0.0 (see "Before production") |

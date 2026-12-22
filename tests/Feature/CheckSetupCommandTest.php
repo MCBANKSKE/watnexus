@@ -106,4 +106,33 @@ class CheckSetupCommandTest extends TestCase
             ->expectsOutputToContain('Invalid OAuth access token')
             ->assertFailed();
     }
+
+    public function test_rejected_webhook_signatures_are_reported(): void
+    {
+        config()->set('services.whatsapp.app_secret', 'right-secret');
+
+        $this->postJson('/api/v1/webhooks/whatsapp', ['entry' => []], ['X-Hub-Signature-256' => 'sha256=wrong'])->assertStatus(403);
+
+        $this->artisan('watnexus:check --offline')
+            ->expectsOutputToContain('Incoming messages are being REJECTED')
+            ->assertFailed();
+    }
+
+    public function test_an_account_without_the_app_subscribed_is_fixed(): void
+    {
+        $company = \App\Models\Company::create(['name' => 'Acme', 'status' => 'active']);
+        \App\Models\WhatsAppAccount::create(['company_id' => $company->id, 'business_account_id' => 'waba-1', 'name' => 'Acme WABA', 'status' => 'connected', 'access_token' => 'tok']);
+        Http::fake([
+            'https://graph.example.test/*/waba-1/subscribed_apps' => fn ($request) => $request->method() === 'GET'
+                ? Http::response(['data' => [['whatsapp_business_api_data' => ['id' => 'someone-else']]]])
+                : Http::response(['success' => true]),
+        ]);
+        $this->configureForFieldCheck(['messages', 'message_template_status_update', 'history', 'smb_app_state_sync', 'smb_message_echoes']);
+
+        $this->artisan('watnexus:check')
+            ->expectsOutputToContain('Acme WABA was not sending messages to WatNexus — fixed now')
+            ->assertSuccessful();
+
+        Http::assertSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/waba-1/subscribed_apps'));
+    }
 }

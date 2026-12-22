@@ -184,3 +184,20 @@ data class Recipient(
 
 @Serializable
 data class ContactList(val id: Long, val name: String, val contacts: Int = 0)
+
+/** A contact read from the phone's address book (never stored on the server until the user picks it). */
+data class PhoneContact(val name: String, val phone: String)
+
+@Serializable
+data class ContactSyncResult(
+    val created: Int = 0,
+    val updated: Int = 0,
+    val unchanged: Int = 0,
+    val invalid: Int = 0,
+    @SerialName("over_limit") val overLimit: Int = 0,
+) {
+    operator fun plus(other: ContactSyncResult) = ContactSyncResult(
+        created + other.created, updated + other.updated, unchanged + other.unchanged,
+        invalid + other.invalid, overLimit + other.overLimit,
+    )
+}

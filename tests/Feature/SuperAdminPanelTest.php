@@ -2,12 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Filament\SuperAdmin\Pages\SystemHealth;
-use App\Filament\SuperAdmin\Resources\Companies\Pages\ListCompanies;
-use App\Filament\SuperAdmin\Resources\Companies\Pages\ViewCompany;
-use App\Filament\SuperAdmin\Resources\Messages\Pages\ListMessages;
-use App\Filament\SuperAdmin\Resources\Users\Pages\ListUsers;
-use App\Models\ApiKey;
+use App\Jobs\SendWhatsAppMessageJob;
 use App\Models\Campaign;
 use App\Models\Company;
 use App\Models\Contact;
@@ -15,6 +10,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\MessageTemplate;
 use App\Models\OtpVerification;
+use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\WebhookEvent;
@@ -22,11 +18,11 @@ use App\Models\WhatsAppAccount;
 use App\Models\WhatsAppPhoneNumber;
 use App\Services\Admin\ImpersonationService;
 use App\Services\ApiKey\ApiKeyService;
-use Filament\Facades\Filament;
+use App\Services\Billing\BillingService;
+use App\Services\Campaign\SendCampaignService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
-use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -76,21 +72,26 @@ class SuperAdminPanelTest extends TestCase
         $r = $this->records;
         $logId = DB::table('api_request_logs')->value('id');
 
+        app(BillingService::class)->handlePaybill([
+            'TransID' => 'UNMATCHED1', 'TransAmount' => '2500', 'BillRefNumber' => 'TYPO1', 'MSISDN' => '254700000000',
+        ]);
+
         $urls = [
             '/super-admin',
-            '/super-admin/system-health',
+            '/super-admin/health',
             '/super-admin/companies',
             '/super-admin/companies/create',
             "/super-admin/companies/{$this->company->id}",
             "/super-admin/companies/{$this->company->id}/edit",
             '/super-admin/users',
             '/super-admin/users/create',
+            "/super-admin/users/{$this->owner->id}",
             "/super-admin/users/{$this->owner->id}/edit",
             '/super-admin/plans',
             '/super-admin/plans/create',
             "/super-admin/plans/{$r['plan']->id}/edit",
-            '/super-admin/whats-app-accounts',
-            "/super-admin/whats-app-accounts/{$r['account']->id}",
+            '/super-admin/whatsapp-accounts',
+            "/super-admin/whatsapp-accounts/{$r['account']->id}",
             '/super-admin/phone-numbers',
             "/super-admin/phone-numbers/{$r['number']->id}",
             '/super-admin/templates',
@@ -99,20 +100,17 @@ class SuperAdminPanelTest extends TestCase
             "/super-admin/campaigns/{$r['campaign']->id}",
             '/super-admin/messages',
             "/super-admin/messages/{$r['message']->id}",
-            '/super-admin/otp-verifications',
-            "/super-admin/otp-verifications/{$r['otp']->id}",
+            '/super-admin/otp',
+            "/super-admin/otp/{$r['otp']->id}",
             '/super-admin/api-keys',
             "/super-admin/api-keys/{$r['key']->id}",
-            '/super-admin/api-request-logs',
-            "/super-admin/api-request-logs/{$logId}",
+            '/super-admin/api-logs',
+            "/super-admin/api-logs/{$logId}",
             '/super-admin/webhook-events',
             "/super-admin/webhook-events/{$r['event']->id}",
             '/super-admin/payments',
+            '/super-admin/payments/'.Payment::query()->withoutGlobalScopes()->value('id'),
         ];
-
-        app(\App\Services\Billing\BillingService::class)->handlePaybill([
-            'TransID' => 'UNMATCHED1', 'TransAmount' => '2500', 'BillRefNumber' => 'TYPO1', 'MSISDN' => '254700000000',
-        ]);
 
         foreach ($urls as $url) {
             $response = $this->actingAs($this->admin)->get($url);
@@ -121,8 +119,9 @@ class SuperAdminPanelTest extends TestCase
 
         $this->actingAs($this->admin)->get('/super-admin/companies')->assertSee('Acme Retail');
         $this->actingAs($this->admin)->get('/super-admin/messages')->assertSee('Message undeliverable');
-        $this->actingAs($this->admin)->get('/super-admin/system-health')->assertSee('SendWhatsAppMessageJob');
-        $this->actingAs($this->admin)->get('/super-admin/payments')->assertSee('UNMATCHED1')->assertSee('— unmatched —');
+        $this->actingAs($this->admin)->get('/super-admin/health')->assertSee('SendWhatsAppMessageJob');
+        $this->actingAs($this->admin)->get('/super-admin/payments?status=unmatched')->assertSee('UNMATCHED1')
+            ->assertInertia(fn ($page) => $page->where('rows.data.0.status', 'unmatched'));
     }
 
     public function test_company_users_cannot_open_the_super_admin_panel(): void
@@ -133,12 +132,9 @@ class SuperAdminPanelTest extends TestCase
 
     public function test_suspending_a_company_blocks_dashboard_api_and_campaigns(): void
     {
-        Filament::setCurrentPanel('super-admin');
 
-        Livewire::actingAs($this->admin)
-            ->test(ViewCompany::class, ['record' => $this->company->id])
-            ->callAction('suspend', data: ['reason' => 'Spam complaints'])
-            ->assertHasNoActionErrors();
+        $this->actingAs($this->admin)->post("/super-admin/companies/{$this->company->id}/actions/suspend", ['reason' => 'Spam complaints'])->assertSessionHasNoErrors();
+        $this->flushSession();
 
         $this->company->refresh();
         $this->assertSame('suspended', $this->company->status);
@@ -152,17 +148,15 @@ class SuperAdminPanelTest extends TestCase
         $this->withToken($key)->getJson('/api/v1/phone-numbers')->assertForbidden()->assertJsonFragment(['message' => 'This account is suspended. Contact support.']);
 
         $this->expectExceptionMessage('suspended');
-        app(\App\Services\Campaign\SendCampaignService::class)->handle($this->records['campaign']);
+        app(SendCampaignService::class)->handle($this->records['campaign']);
     }
 
     public function test_reactivating_restores_access(): void
     {
         $this->company->update(['status' => 'suspended']);
-        Filament::setCurrentPanel('super-admin');
 
-        Livewire::actingAs($this->admin)
-            ->test(ViewCompany::class, ['record' => $this->company->id])
-            ->callAction('activate');
+        $this->actingAs($this->admin)->post("/super-admin/companies/{$this->company->id}/actions/activate");
+        $this->flushSession();
 
         $this->assertSame('active', $this->company->fresh()->status);
         $this->actingAs($this->owner)->get('/admin')->assertOk();
@@ -192,19 +186,12 @@ class SuperAdminPanelTest extends TestCase
 
     public function test_deleting_a_company_requires_its_name(): void
     {
-        Filament::setCurrentPanel('super-admin');
 
-        Livewire::actingAs($this->admin)
-            ->test(ViewCompany::class, ['record' => $this->company->id])
-            ->callAction('deleteCompany', data: ['confirm_name' => 'wrong'])
-            ->assertHasActionErrors(['confirm_name']);
+        $this->actingAs($this->admin)->post("/super-admin/companies/{$this->company->id}/actions/delete", ['confirm_name' => 'wrong'])->assertSessionHasErrors('confirm_name');
 
         $this->assertDatabaseHas('companies', ['id' => $this->company->id]);
 
-        Livewire::actingAs($this->admin)
-            ->test(ViewCompany::class, ['record' => $this->company->id])
-            ->callAction('deleteCompany', data: ['confirm_name' => 'Acme Retail'])
-            ->assertHasNoActionErrors();
+        $this->actingAs($this->admin)->post("/super-admin/companies/{$this->company->id}/actions/delete", ['confirm_name' => 'Acme Retail'])->assertRedirect('/super-admin/companies');
 
         $this->assertDatabaseMissing('companies', ['id' => $this->company->id]);
         $this->assertSame(0, DB::table('messages')->count());
@@ -214,42 +201,30 @@ class SuperAdminPanelTest extends TestCase
     public function test_failed_message_can_be_retried(): void
     {
         Queue::fake();
-        Filament::setCurrentPanel('super-admin');
 
-        Livewire::actingAs($this->admin)
-            ->test(ListMessages::class)
-            ->callTableAction('retry', $this->records['message']);
+        $this->actingAs($this->admin)->post("/super-admin/messages/{$this->records['message']->id}/actions/retry")->assertSessionHas('success');
 
         $this->assertSame('queued', $this->records['message']->fresh()->status);
-        Queue::assertPushed(\App\Jobs\SendWhatsAppMessageJob::class);
+        Queue::assertPushed(SendWhatsAppMessageJob::class);
     }
 
     public function test_lists_search_and_filter(): void
     {
         $other = Company::create(['name' => 'Beta Shop', 'status' => 'suspended']);
-        Filament::setCurrentPanel('super-admin');
 
-        Livewire::actingAs($this->admin)
-            ->test(ListCompanies::class)
-            ->assertCanSeeTableRecords([$this->company, $other])
-            ->searchTable('Beta')
-            ->assertCanSeeTableRecords([$other])
-            ->assertCanNotSeeTableRecords([$this->company]);
+        $ids = fn ($url) => collect($this->actingAs($this->admin)->get($url)->viewData('page')['props']['rows']['data'])->pluck('id')->all();
 
-        Livewire::actingAs($this->admin)
-            ->test(ListUsers::class)
-            ->filterTable('unverified')
-            ->assertCanNotSeeTableRecords([$this->owner]);
+        $this->assertEqualsCanonicalizing([$this->company->id, $other->id], $ids('/super-admin/companies'));
+        $this->assertSame([$other->id], $ids('/super-admin/companies?search=Beta'));
+        $this->assertSame([$other->id], $ids('/super-admin/companies?status=suspended'));
+        $this->assertNotContains($this->owner->id, $ids('/super-admin/users?state=unverified'));
     }
 
     public function test_system_health_lists_and_removes_failed_jobs(): void
     {
-        Filament::setCurrentPanel('super-admin');
 
-        Livewire::actingAs($this->admin)
-            ->test(SystemHealth::class)
-            ->assertSee('SendWhatsAppMessageJob')
-            ->call('forgetJob', 'job-uuid-1');
+        $this->actingAs($this->admin)->get('/super-admin/health')->assertInertia(fn ($page) => $page->where('failedJobs.0.job', 'SendWhatsAppMessageJob'));
+        $this->actingAs($this->admin)->delete('/super-admin/health/jobs/job-uuid-1')->assertSessionHas('success');
 
         $this->assertSame(0, DB::table('failed_jobs')->count());
     }
