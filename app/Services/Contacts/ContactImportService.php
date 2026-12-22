@@ -8,10 +8,15 @@ use App\Models\ContactList;
 use App\Models\Scopes\CompanyScope;
 use App\Services\Billing\BillingService;
 use App\Support\Phone;
+use DateTimeInterface;
+use Illuminate\Http\UploadedFile;
+use OpenSpout\Reader\ODS\Reader as OdsReader;
+use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 use RuntimeException;
+use Throwable;
 
 /**
- * Import contacts from a CSV file (phone, name, email, ...).
+ * Import contacts from a CSV or Excel file (phone, name, email, ...).
  *
  * The header row is detected automatically; a file without a header is
  * read as: phone, name, email. Existing contacts (same phone) are updated.
@@ -124,6 +129,72 @@ class ContactImportService
         }
 
         return $result;
+    }
+
+    /** File types people can upload: CSV, Excel (.xlsx) and OpenDocument (.ods). */
+    public const EXTENSIONS = ['csv', 'txt', 'xlsx', 'ods'];
+
+    /**
+     * Import an uploaded CSV or Excel file.
+     *
+     * @return array{created: int, updated: int, skipped: int, errors: array<int, string>}
+     */
+    public function importUpload(Company $company, UploadedFile $file, ?ContactList $list = null, ?string $defaultCountryCode = null): array
+    {
+        $extension = strtolower($file->getClientOriginalExtension());
+
+        if (! in_array($extension, ['xlsx', 'ods'], true)) {
+            return $this->import($company, $file->getRealPath(), $list, $defaultCountryCode);
+        }
+
+        $csv = $this->spreadsheetToCsv($file->getRealPath(), $extension);
+
+        try {
+            return $this->import($company, $csv, $list, $defaultCountryCode);
+        } finally {
+            @unlink($csv);
+        }
+    }
+
+    /** Copy the first sheet of an .xlsx / .ods file into a temporary CSV file. */
+    public function spreadsheetToCsv(string $path, string $extension): string
+    {
+        $reader = $extension === 'ods' ? new OdsReader : new XlsxReader;
+
+        try {
+            $reader->open($path);
+        } catch (Throwable) {
+            throw new RuntimeException('Could not read the Excel file. Save it as "Excel Workbook (.xlsx)" or CSV and try again.');
+        }
+
+        $csv = tempnam(sys_get_temp_dir(), 'contacts');
+        $out = fopen($csv, 'w');
+
+        try {
+            foreach ($reader->getSheetIterator() as $sheet) {
+                foreach ($sheet->getRowIterator() as $row) {
+                    fputcsv($out, array_map(fn ($value) => $this->cellText($value), $row->toArray()));
+                }
+
+                break; // Only the first sheet.
+            }
+        } finally {
+            $reader->close();
+            fclose($out);
+        }
+
+        return $csv;
+    }
+
+    /** Excel stores phone numbers as numbers (254712345678.0, 7.12E+8): write them out in full. */
+    protected function cellText(mixed $value): string
+    {
+        return match (true) {
+            is_float($value) && floor($value) === $value && abs($value) < 1e15 => number_format($value, 0, '', ''),
+            $value instanceof DateTimeInterface => $value->format('Y-m-d'),
+            is_bool($value) => $value ? 'TRUE' : 'FALSE',
+            default => trim((string) $value),
+        };
     }
 
     /**

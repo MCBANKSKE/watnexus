@@ -1,12 +1,12 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { Head, useForm, Link } from '@inertiajs/vue3'
-import { X, Search, Banknote } from 'lucide-vue-next'
+import { X, Search, Banknote, FileSpreadsheet, Download, CheckCircle2 } from 'lucide-vue-next'
 import PageHeader from '../../Components/PageHeader.vue'
 import Card from '../../Components/Card.vue'
 import Field from '../../Components/Field.vue'
 import Btn from '../../Components/Btn.vue'
-import { http } from '../../lib/http'
+import { http, errorMessage } from '../../lib/http'
 
 const props = defineProps({ campaign: Object, numbers: Array, templates: Array, lists: Array, tokens: Array })
 const c = props.campaign
@@ -38,6 +38,27 @@ let t
 watch(q, () => { clearTimeout(t); t = setTimeout(async () => { results.value = q.value ? (await http.get('/admin/campaigns/contacts', { params: { search: q.value } })).data : [] }, 250) })
 function pick(o) { if (!form.contacts.includes(o.id)) { form.contacts.push(o.id); chosen.value.push(o) } q.value = '' }
 function unpick(id) { form.contacts = form.contacts.filter((x) => x !== id); chosen.value = chosen.value.filter((o) => o.id !== id) }
+// Upload customers from Excel/CSV: becomes a new list, selected automatically.
+const allLists = ref([...props.lists])
+const upload = ref({ busy: false, error: '', done: null })
+const fileInput = ref(null)
+async function uploadFile(e) {
+    const file = e.target.files[0]
+    if (!file) return
+    upload.value = { busy: true, error: '', done: null }
+    const body = new FormData()
+    body.append('file', file)
+    try {
+        const { data } = await http.post('/admin/campaigns/audience-upload', body)
+        allLists.value = [data.list, ...allLists.value]
+        if (!form.lists.includes(data.list.id)) form.lists = [...form.lists, data.list.id]
+        upload.value = { busy: false, error: '', done: data }
+        if (template.value?.variables && form.template_variables.every((v) => !v)) form.template_variables[0] = '{{contact.first_name}}'
+    } catch (err) {
+        upload.value = { busy: false, error: errorMessage(err, 'Upload failed. Please try again.'), done: null }
+    }
+    e.target.value = ''
+}
 function toggleList(id) { form.lists = form.lists.includes(id) ? form.lists.filter((x) => x !== id) : [...form.lists, id] }
 
 // Cost estimate
@@ -104,10 +125,30 @@ const cancel = c ? `/admin/campaigns/${c.id}` : '/admin/campaigns'
         <Card title="Audience" description="Recipients from all selected lists and contacts are de-duplicated. Blocked or archived contacts are skipped.">
             <p class="label">Contact lists</p>
             <div class="flex flex-wrap gap-2">
-                <button v-for="l in lists" :key="l.id" type="button" :class="['rounded-full border px-3 py-1 text-sm', form.lists.includes(l.id) ? 'border-brand-600 bg-brand-50 text-brand-800 dark:bg-brand-900/40 dark:text-brand-300' : 'border-gray-300 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800']" @click="toggleList(l.id)">{{ l.name }} <span class="opacity-60">{{ l.count }}</span></button>
-                <p v-if="!lists.length" class="text-sm text-gray-500">No lists yet. <Link href="/admin/contact-lists" class="link">Create one</Link>.</p>
+                <button v-for="l in allLists" :key="l.id" type="button" :class="['rounded-full border px-3 py-1 text-sm', form.lists.includes(l.id) ? 'border-brand-600 bg-brand-50 text-brand-800 dark:bg-brand-900/40 dark:text-brand-300' : 'border-gray-300 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800']" @click="toggleList(l.id)">{{ l.name }} <span class="opacity-60">{{ l.count }}</span></button>
+                <p v-if="!allLists.length" class="text-sm text-gray-500">No lists yet. <Link href="/admin/contact-lists" class="link">Create one</Link>.</p>
             </div>
             <p v-if="form.errors.lists" class="error">{{ form.errors.lists }}</p>
+            <div class="mt-4 rounded-lg border border-dashed border-gray-300 p-4 dark:border-gray-700">
+                <div class="flex flex-wrap items-center gap-3">
+                    <FileSpreadsheet class="size-8 shrink-0 text-brand-600" />
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm font-semibold text-gray-900 dark:text-gray-100">Send to customers from an Excel file</p>
+                        <p class="text-xs text-gray-500">Columns: <b>Name</b> and <b>Phone</b>. Numbers like 0712 345 678 or +254 712 345 678 both work. The names fill in “First name” in your message.</p>
+                    </div>
+                    <a href="/samples/watnexus-campaign-sample.xlsx" class="link inline-flex items-center gap-1 text-sm" download><Download class="size-4" />Sample</a>
+                    <Btn type="button" variant="secondary" size="sm" :icon="FileSpreadsheet" :loading="upload.busy" @click="fileInput.click()">Upload Excel / CSV</Btn>
+                    <input ref="fileInput" type="file" class="hidden" accept=".xlsx,.csv,.ods,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" aria-label="Upload Excel or CSV" @change="uploadFile" />
+                </div>
+                <p v-if="upload.error" class="error mt-2">{{ upload.error }}</p>
+                <div v-if="upload.done" class="mt-3 flex gap-2 rounded-lg bg-brand-50 p-3 text-sm text-brand-900 dark:bg-brand-900/30 dark:text-brand-200">
+                    <CheckCircle2 class="mt-0.5 size-4 shrink-0" />
+                    <div>
+                        <p><b>{{ upload.done.list.count }}</b> customer(s) added to the list “{{ upload.done.list.name }}”, which is now selected. {{ upload.done.named }} have a name.</p>
+                        <p v-if="upload.done.skipped" class="mt-1 text-amber-800 dark:text-amber-300">{{ upload.done.skipped }} row(s) skipped: {{ upload.done.errors.join(' ') }}</p>
+                    </div>
+                </div>
+            </div>
             <p class="label mt-5">Individual contacts</p>
             <div class="relative">
                 <Search class="pointer-events-none absolute top-2.5 left-3 size-4 text-gray-400" />

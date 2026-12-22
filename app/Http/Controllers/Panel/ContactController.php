@@ -129,16 +129,16 @@ class ContactController extends Controller
     public function import(Request $request, ContactImportService $importer)
     {
         $data = $request->validate([
-            'file' => ['required', 'file', 'max:20480', 'mimes:csv,txt'],
+            'file' => ['required', 'file', 'max:20480', 'extensions:'.implode(',', ContactImportService::EXTENSIONS)],
             'country' => ['nullable', 'string', 'size:2'],
             'list_id' => ['nullable', 'integer'],
-        ], [], ['file' => 'CSV file']);
+        ], ['file.extensions' => 'Upload an Excel (.xlsx) or CSV file. Old .xls files: open in Excel and "Save as" Excel Workbook (.xlsx).'], ['file' => 'file']);
 
         $company = $request->attributes->get('company');
         $list = isset($data['list_id']) ? ContactList::query()->find($data['list_id']) : null;
 
         try {
-            $result = $importer->import($company, $data['file']->getRealPath(), $list, Countries::codeFor($data['country'] ?? null) ?? $company->dialCode());
+            $result = $importer->importUpload($company, $data['file'], $list, Countries::codeFor($data['country'] ?? null) ?? $company->dialCode());
         } catch (RuntimeException $e) {
             return back()->with('error', 'Import failed: '.$e->getMessage());
         }

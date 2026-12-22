@@ -34,7 +34,7 @@ function discardGoogle() { router.delete('/admin/contacts/google') }
             <div class="rounded-xl border-2 border-dashed border-brand-300 bg-brand-50/50 p-5 text-center dark:border-brand-800 dark:bg-brand-950/20">
                 <FileSpreadsheet class="mx-auto size-10 text-brand-600" />
                 <p class="mt-2 font-semibold">Start with the sample file</p>
-                <p class="mx-auto mt-1 max-w-md text-sm text-gray-600 dark:text-gray-400">Open it in Excel or Google Sheets, replace the example rows with your contacts, and save it as <strong>CSV</strong>.</p>
+                <p class="mx-auto mt-1 max-w-md text-sm text-gray-600 dark:text-gray-400">Open it in Excel or Google Sheets, replace the example rows with your contacts, and save it (Excel <strong>.xlsx</strong> or <strong>CSV</strong> both work).</p>
                 <a :href="SAMPLE" download class="mt-4 inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700" @click="downloaded"><Download class="size-4" /> Download sample CSV</a>
             </div>
             <div class="mt-5 overflow-x-auto rounded-xl border border-gray-200 p-4 dark:border-gray-800">
@@ -58,10 +58,10 @@ function discardGoogle() { router.delete('/admin/contacts/google') }
 
         <form v-else id="import-form" class="space-y-4" @submit.prevent="submit">
             <div>
-                <label class="label">Your filled-in CSV file <span class="text-red-500">*</span></label>
-                <input type="file" accept=".csv,text/csv,text/plain" required class="input file:mr-3 file:rounded-md file:border-0 file:bg-gray-100 file:px-3 file:py-1 file:text-sm" @change="form.file = $event.target.files[0]" />
+                <label class="label">Your filled-in Excel or CSV file <span class="text-red-500">*</span></label>
+                <input type="file" accept=".xlsx,.ods,.csv,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required class="input file:mr-3 file:rounded-md file:border-0 file:bg-gray-100 file:px-3 file:py-1 file:text-sm" @change="form.file = $event.target.files[0]" />
                 <p v-if="form.errors.file" class="error">{{ form.errors.file }}</p>
-                <p class="hint">A CSV exported from Google Contacts or your phone works too.</p>
+                <p class="hint">Excel (.xlsx), or a CSV exported from Google Contacts or your phone.</p>
             </div>
             <Field v-model="form.country" type="select" label="Country for local numbers" :options="countries" hint="Numbers written with + and a country code (e.g. +44…, +1…) keep their own country." />
             <Field v-if="!listId" v-model="form.list_id" type="select" label="Add to list (optional)" placeholder="No list" :options="lists.map((l) => ({ value: l.id, label: l.name }))" />
