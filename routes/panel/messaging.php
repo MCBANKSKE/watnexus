@@ -18,3 +18,4 @@ Route::middleware('company.admin')->group(function () {
 });
 
 Route::get('history', [Panel\HistoryController::class, 'index'])->name('history');
+Route::redirect('conversations', '/admin/history');
