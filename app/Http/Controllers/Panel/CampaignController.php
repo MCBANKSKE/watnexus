@@ -9,11 +9,14 @@ use App\Models\ContactList;
 use App\Models\MessageTemplate;
 use App\Models\WhatsAppPhoneNumber;
 use App\Services\Campaign\SendCampaignService;
+use App\Services\Contacts\ContactImportService;
 use App\Services\Messaging\TemplateComponentBuilder;
 use App\Support\MetaBilling;
 use App\Support\WhatsAppPricing;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use RuntimeException;
 
@@ -148,6 +151,52 @@ class CampaignController extends Controller
         return response()->json(['data' => static::row($campaign->fresh())]);
     }
 
+    /**
+     * Upload an Excel/CSV file of customers (name + phone) straight from the campaign form.
+     * The rows become contacts in a new list, which the form then selects as the audience.
+     */
+    public function audienceUpload(Request $request, ContactImportService $importer)
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'max:20480', 'extensions:'.implode(',', ContactImportService::EXTENSIONS)],
+        ], ['file.extensions' => 'Upload an Excel (.xlsx) or CSV file. Old .xls files: open in Excel and "Save as" Excel Workbook (.xlsx).']);
+
+        $company = $request->attributes->get('company');
+        $file = $request->file('file');
+        $base = trim(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)) ?: 'Upload';
+
+        $list = ContactList::query()->create([
+            'company_id' => $company->id,
+            'created_by' => $request->user()->id,
+            'name' => Str::limit($base, 60, '').' · '.now()->format('j M H:i'),
+        ]);
+
+        try {
+            $result = $importer->importUpload($company, $file, $list, $company->dialCode());
+        } catch (RuntimeException $e) {
+            $list->delete();
+
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        $count = $list->contacts()->count();
+
+        if ($count === 0) {
+            $list->delete();
+
+            return response()->json([
+                'message' => 'No valid phone numbers found. The file needs a "Phone" column (and ideally a "Name" column). '.implode(' ', array_slice($result['errors'], 0, 3)),
+            ], 422);
+        }
+
+        return response()->json([
+            'list' => ['id' => $list->id, 'name' => $list->name, 'count' => $count],
+            'named' => $list->contacts()->whereNotNull('name')->where('name', '!=', '')->count(),
+            'skipped' => $result['skipped'],
+            'errors' => array_slice($result['errors'], 0, 5),
+        ]);
+    }
+
     /** Meta cost estimate for the form. */
     public function estimate(Request $request)
     {
@@ -214,7 +263,7 @@ class CampaignController extends Controller
         ], [], ['message_template_id' => 'template', 'template_variables.*' => 'variable']);
 
         if (empty($data['lists']) && empty($data['contacts'])) {
-            throw \Illuminate\Validation\ValidationException::withMessages(['lists' => 'Choose at least one contact list or contact.']);
+            throw ValidationException::withMessages(['lists' => 'Choose at least one contact list or contact.']);
         }
 
         $data['settings'] = array_filter([

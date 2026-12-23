@@ -1,0 +1,1 @@
+const r={"{{contact.name}}":"Jane Wanjiku","{{contact.first_name}}":"Jane","{{contact.phone}}":"+254712345678","{{contact.email}}":"jane@example.com"};function s(t,c=[]){const a=e=>Object.entries(r).reduce((n,[o,i])=>n.split(o).join(i),e||"");return(t||"").replace(/\{\{\s*(\d+)\s*\}\}/g,(e,n)=>a(c[n-1])||e)}export{s as p};

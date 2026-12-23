@@ -1,10 +1,11 @@
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import { Send, Pencil, Copy, Trash2, X } from 'lucide-vue-next'
 import PageHeader from '../../Components/PageHeader.vue'
 import Card from '../../Components/Card.vue'
 import Btn from '../../Components/Btn.vue'
+import { previewText } from '../../lib/campaignPreview'
 import Stat from '../../Components/Stat.vue'
 import StatusBadge from '../../Components/StatusBadge.vue'
 import DataTable from '../../Components/DataTable.vue'
@@ -14,6 +15,8 @@ import { number, dateTime } from '../../lib/format'
 
 const props = defineProps({ campaign: Object, recipients: Object, filters: Object, sendNote: Object })
 const stats = ref({ ...props.campaign })
+// After Send now / reloads the server sends fresh campaign data: use it (this also starts live polling).
+watch(() => props.campaign, (c) => { stats.value = { ...c } })
 const columns = [
     { key: 'name', label: 'Recipient' },
     { key: 'status', label: 'Status' },
@@ -79,7 +82,7 @@ onBeforeUnmount(() => clearInterval(timer))
             <p v-if="sendNote?.summary" class="mt-5 rounded-lg bg-sky-50 p-3 text-sm text-sky-900 dark:bg-sky-950/40 dark:text-sky-200"><strong>Estimated cost:</strong> {{ sendNote.summary }}</p>
         </Card>
         <div class="rounded-2xl bg-[#efeae2] p-4 dark:bg-gray-900">
-            <p class="rounded-xl rounded-tl-sm bg-white p-2.5 text-sm whitespace-pre-wrap text-gray-900 shadow-sm dark:bg-gray-800 dark:text-gray-100">{{ (campaign.template_body || '').replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => campaign.template_variables[n - 1] || m) }}</p>
+            <p class="rounded-xl rounded-tl-sm bg-white p-2.5 text-sm whitespace-pre-wrap text-gray-900 shadow-sm dark:bg-gray-800 dark:text-gray-100">{{ previewText(campaign.template_body, campaign.template_variables) }}</p>
         </div>
     </div>
 

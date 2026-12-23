@@ -9,6 +9,7 @@ Route::middleware('company.admin')->group(function () {
     Route::resource('templates', Panel\TemplateController::class);
 
     Route::get('campaigns/estimate', [Panel\CampaignController::class, 'estimate'])->name('campaigns.estimate');
+    Route::post('campaigns/audience-upload', [Panel\CampaignController::class, 'audienceUpload'])->middleware('throttle:20,1')->name('campaigns.audience-upload');
     Route::get('campaigns/contacts', [Panel\CampaignController::class, 'contactSearch'])->name('campaigns.contacts');
     Route::get('campaigns/{campaign}/stats', [Panel\CampaignController::class, 'stats'])->name('campaigns.stats');
     Route::post('campaigns/{campaign}/send', [Panel\CampaignController::class, 'send'])->name('campaigns.send');
