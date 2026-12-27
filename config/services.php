@@ -65,6 +65,14 @@ return [
     | M-Pesa (Safaricom Daraja) for WatNexus subscriptions: STK Push prompts
     | and Paybill (C2B) payments with a per-company account number.
     */
+    // PostNexus plans are paid on the same PayBill: payments whose account number
+    // starts with PN are passed on to PostNexus and not recorded here.
+    'postnexus' => [
+        'paybill_url' => env('POSTNEXUS_PAYBILL_URL'), // e.g. https://post-nexus.com/webhooks/paybill
+        'paybill_secret' => env('POSTNEXUS_PAYBILL_SECRET'), // same as PAYBILL_FORWARD_SECRET in PostNexus
+        'account_prefix' => env('POSTNEXUS_ACCOUNT_PREFIX', 'PN'),
+    ],
+
     'mpesa' => [
         'environment' => env('MPESA_ENV', 'sandbox'), // sandbox | production
         'consumer_key' => env('MPESA_CONSUMER_KEY'),
