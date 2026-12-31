@@ -14,7 +14,8 @@ use RuntimeException;
 class SubmitTemplateService
 {
     public function __construct(
-        protected CreateTemplateService $createTemplate
+        protected CreateTemplateService $createTemplate,
+        protected UploadTemplateSampleService $uploadSample,
     ) {}
 
     public function handle(MessageTemplate $template, ?WhatsAppAccount $account = null): MessageTemplate
@@ -30,12 +31,22 @@ class SubmitTemplateService
 
         $name = $this->normalizeName($template->name);
 
+        // A document, image or video header needs a sample file uploaded to
+        // Meta first; its handle goes in the header's example.
+        $headerHandle = null;
+        $format = $this->mediaHeaderFormat($template);
+        if ($format) {
+            [$content, $mime, $filename] = $this->uploadSample->sampleFor($format, $template->header['url'] ?? null);
+            $headerHandle = $this->uploadSample->handle($account, $content, $mime, $filename);
+        }
+        $components = $this->buildComponents($template, $headerHandle);
+
         $response = $this->createTemplate->handle(
             $account,
             $name,
             $template->language ?: 'en',
             strtoupper($template->category),
-            $this->buildComponents($template)
+            $components
         );
 
         $template->update([
@@ -43,7 +54,7 @@ class SubmitTemplateService
             'whatsapp_template_id' => $response['id'] ?? $template->whatsapp_template_id,
             'status' => $this->mapStatus($response['status'] ?? 'PENDING'),
             'category' => strtolower($response['category'] ?? $template->category),
-            'components' => $this->buildComponents($template),
+            'components' => $components,
             'rejection_reason' => null,
             'synced_at' => now(),
         ]);
@@ -62,10 +73,22 @@ class SubmitTemplateService
         return trim($name, '_') ?: 'template_'.time();
     }
 
+    /** DOCUMENT, IMAGE or VIDEO when the draft has such a header (header.type). */
+    public function mediaHeaderFormat(MessageTemplate $template): ?string
+    {
+        if ($template->isAuthentication() || ! is_array($template->header)) {
+            return null;
+        }
+        $type = strtoupper((string) ($template->header['type'] ?? ''));
+
+        return in_array($type, ['DOCUMENT', 'IMAGE', 'VIDEO'], true) ? $type : null;
+    }
+
     /**
+     * @param  string|null  $headerHandle  Meta's handle for the uploaded sample of a media header.
      * @return array<int, array<string, mixed>>
      */
-    public function buildComponents(MessageTemplate $template): array
+    public function buildComponents(MessageTemplate $template, ?string $headerHandle = null): array
     {
         // Authentication templates use Meta's preset copy-code layout.
         if ($template->isAuthentication()) {
@@ -92,6 +115,8 @@ class SubmitTemplateService
             }
 
             $components[] = $headerComponent;
+        } elseif (($format = $this->mediaHeaderFormat($template)) && $headerHandle) {
+            $components[] = ['type' => 'HEADER', 'format' => $format, 'example' => ['header_handle' => [$headerHandle]]];
         }
 
         $body = (string) $template->body;

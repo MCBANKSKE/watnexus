@@ -120,7 +120,16 @@ if (! hash_equals($expected, $_SERVER['HTTP_X_WATNEXUS_SIGNATURE'] ?? '')) { htt
 
 - `GET /templates` (`templates.read`) — list with `status` (`draft`, `pending`, `approved`, `rejected`, `paused`, `disabled`).
 - `GET /templates/{id}`
-- `POST /templates` (`templates.create`) — creates a local draft: `name`, `language`, `category` (`marketing|utility|authentication`), `body`, optional `header`, `footer`, `buttons`, `variables` (sample values). Submit it to Meta from the dashboard.
+- `POST /templates` (`templates.create`) — creates a local draft: `name`, `language`, `category` (`marketing|utility|authentication`), `body`, optional `header`, `footer`, `buttons`, `variables` (sample values).
+  - `header`: `{"type": "text", "text": "Your order"}`, or a media header `{"type": "document"}` / `{"type": "image", "url": "https://…/sample.jpg"}` / `{"type": "video", "url": "https://…/sample.mp4"}`. `url` is the sample Meta reviews the template with (https only); a document without one gets a one-page sample PDF. When sending, pass the real file as `header_media_url`.
+- `POST /templates/{id}/submit` (`templates.submit`) — submits a `draft` or `rejected` template to Meta for review (same as *Submit* in the dashboard). For a media header the sample is uploaded to Meta first (Resumable Upload API; needs `WHATSAPP_APP_ID`). Returns the template with `status: pending` (or `approved`/`rejected` if Meta decided at once); approval updates arrive by webhook and the hourly sync.
+
+```json
+{"name": "order_invoice", "language": "en", "category": "utility",
+ "header": {"type": "document"},
+ "body": "Hello {{1}}, your invoice {{2}} is attached. Thank you.",
+ "variables": ["Jane", "INV-001"]}
+```
 
 ## Contacts
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Api\ApiController;
 use App\Http\Requests\Api\V1\StoreTemplateRequest;
 use App\Models\MessageTemplate;
+use App\Services\WhatsApp\Templates\SubmitTemplateService;
 use App\Support\ApiResponse;
 use Illuminate\Http\Request;
 
@@ -44,6 +45,28 @@ class TemplateController extends ApiController
             'Template created as draft.',
             201
         );
+    }
+
+    /**
+     * Submit a draft (or rejected) template to Meta for review. A document,
+     * image or video header gets its sample uploaded to Meta first.
+     */
+    public function submit(Request $request, MessageTemplate $template, SubmitTemplateService $submit)
+    {
+        if ($template->company_id !== $this->company($request)->id) {
+            return ApiResponse::error('Template not found.', 404);
+        }
+        if (! in_array($template->status, ['draft', 'rejected'], true)) {
+            return ApiResponse::error('Only draft or rejected templates can be submitted (this one is '.$template->status.').', 422);
+        }
+
+        try {
+            $template = $submit->handle($template);
+        } catch (\RuntimeException $e) {
+            return ApiResponse::error($e->getMessage(), 422);
+        }
+
+        return ApiResponse::data($template->fresh(), 'Template submitted to Meta for review.');
     }
 
     /**

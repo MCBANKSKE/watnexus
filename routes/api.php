@@ -124,6 +124,9 @@ Route::prefix('v1')
                 Route::get('{template}', 'show')
                     ->middleware('api.key.permission:templates.read')
                     ->name('api.v1.templates.show');
+                Route::post('{template}/submit', 'submit')
+                    ->middleware('api.key.permission:templates.submit')
+                    ->name('api.v1.templates.submit');
             });
 
         Route::prefix('contacts')
