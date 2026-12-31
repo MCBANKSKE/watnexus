@@ -168,4 +168,39 @@ class TemplateSubmitApiTest extends TestCase
         $this->assertStringContainsString('(Sample document)', $pdf);
         $this->assertStringEndsWith("%%EOF\n", $pdf);
     }
+
+    public function test_a_draft_or_rejected_template_can_be_reworded_then_resubmitted(): void
+    {
+        $this->fakeMeta();
+        $key = $this->key();
+        $template = MessageTemplate::create([
+            'company_id' => $this->company->id, 'name' => 'wakah_invoice', 'category' => 'utility', 'language' => 'en',
+            'status' => 'rejected', 'rejection_reason' => 'Too many variables', 'body' => 'Hi {{1}}, {{2}} {{3}} thanks.',
+            'header' => ['type' => 'document'],
+        ]);
+
+        $this->api($key, 'PUT', "/api/v1/templates/{$template->id}", [
+            'body' => 'Hello {{1}}, thank you for doing business with us. Please find attached invoice {{2}} for {{3}}. Thank you.',
+            'variables' => ['Jane', 'INV-1', 'KES 10'],
+        ])->assertOk()->assertJsonPath('data.status', 'draft')->assertJsonPath('data.name', 'wakah_invoice');
+
+        $template->refresh();
+        $this->assertStringContainsString('doing business', $template->body);
+        $this->assertSame(['type' => 'document'], $template->header);
+        $this->assertNull($template->rejection_reason);
+
+        $this->api($key, 'POST', "/api/v1/templates/{$template->id}/submit")->assertOk()->assertJsonPath('data.status', 'pending');
+    }
+
+    public function test_an_approved_template_cannot_be_changed_over_the_api(): void
+    {
+        $template = MessageTemplate::create([
+            'company_id' => $this->company->id, 'name' => 'live_one', 'category' => 'utility', 'language' => 'en',
+            'status' => 'approved', 'body' => 'Hello {{1}}, thanks for your order today.',
+        ]);
+
+        $this->api($this->key(), 'PUT', "/api/v1/templates/{$template->id}", ['body' => 'Changed {{1}} text here.'])->assertStatus(422);
+        $this->api($this->key(['templates.read']), 'PUT', "/api/v1/templates/{$template->id}", ['body' => 'x'])->assertForbidden();
+        $this->assertSame('Hello {{1}}, thanks for your order today.', $template->fresh()->body);
+    }
 }
