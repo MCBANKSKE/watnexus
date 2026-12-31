@@ -180,8 +180,27 @@ class UploadTemplateSampleService
             return ($long & 0xFFC00000) !== (ip2long('100.64.0.0') & 0xFFC00000);
         }
 
-        // IPv6 unique-local (fc00::/7) and link-local (fe80::/10).
-        return ! preg_match('/^(f[cd]|fe[89ab])/i', $ip);
+        // IPv6: only global unicast (2000::/3), and not the ranges in it that
+        // carry or translate an IPv4 address (6to4, Teredo) or are reserved.
+        $bin = inet_pton($ip);
+        if ($bin === false || strlen($bin) !== 16 || (ord($bin[0]) & 0xE0) !== 0x20) {
+            return false;
+        }
+        $hex = bin2hex($bin);
+        foreach ([
+            '2002' => 4,      // 2002::/16 6to4
+            '20010000' => 8,  // 2001::/32 Teredo
+            '20010db8' => 8,  // 2001:db8::/32 documentation
+            '2001001' => 7,   // 2001:10::/28 ORCHID
+            '2001002' => 7,   // 2001:20::/28 ORCHIDv2
+            '3fff' => 4,      // 3fff::/16, holding the 3fff::/20 documentation range
+        ] as $prefix => $length) {
+            if (strncmp($hex, $prefix, $length) === 0) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** A minimal, valid one-page PDF. */
