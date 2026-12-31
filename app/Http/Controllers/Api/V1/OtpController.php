@@ -24,7 +24,7 @@ class OtpController extends ApiController
         $company = $this->company($request);
 
         try {
-            $sender = $outbound->resolveSender($company, $data['phone_number_id'] ?? null);
+            $sender = $outbound->resolveSender($company, $data['phone_number_id'] ?? null, $this->apiKey($request));
 
             $result = $otp->handle(
                 $company,

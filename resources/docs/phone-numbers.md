@@ -24,6 +24,18 @@ Didn't get the code? Use **Send code** to request it again (by SMS or voice).
 
 Campaigns, OTPs and API messages use the **default sender** unless you pick another number. Click **Make default** ⭐ on any connected number to change it.
 
+### Several numbers: which one sends?
+
+API messages and OTP codes pick their number in this order:
+
+1. The number the request names (`phone_number_id`).
+2. The API key's **Send from** number, set in **Settings → API keys**. Use this when one system (say your invoicing app) should always send from one number.
+3. The **default sender**.
+
+Each number's card lists the API keys that send from it, and every API message reply shows the number it went from.
+
+**Templates follow the business account, not the number.** Two numbers on the same WhatsApp Business Account share their templates. A number on a different account needs its own approved copy: submit the template again for that number. WatNexus refuses to send a template from a number whose account doesn't have it approved, with a clear error, rather than letting WhatsApp fail the message.
+
 ## Quality rating & messaging tier
 
 Meta rates every number based on how customers react to your messages:

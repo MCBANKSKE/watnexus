@@ -8,6 +8,7 @@ use App\Http\Requests\Api\V1\SendMessageRequest;
 use App\Http\Requests\Api\V1\SendTemplateMessageRequest;
 use App\Models\Message;
 use App\Models\MessageTemplate;
+use App\Models\WhatsAppPhoneNumber;
 use App\Services\Messaging\OutboundMessageService;
 use App\Services\Messaging\TemplateComponentBuilder;
 use App\Support\ApiResponse;
@@ -66,13 +67,32 @@ class MessageController extends ApiController
         $data = $request->validated();
         $company = $this->company($request);
 
-        $template = MessageTemplate::query()
+        try {
+            $sender = $this->outbound->resolveSender($company, $data['phone_number_id'] ?? null, $this->apiKey($request));
+        } catch (RuntimeException $e) {
+            return ApiResponse::error($e->getMessage(), 422);
+        }
+
+        // Templates live on a WhatsApp Business Account, so the template must
+        // be approved on the account the sending number belongs to.
+        $candidates = MessageTemplate::query()
             ->where('name', $data['template'])
             ->when($data['language'] ?? null, fn ($q, $lang) => $q->where('language', $lang))
             ->where('status', 'approved')
-            ->first();
+            ->get();
+        $template = $candidates->first(fn (MessageTemplate $t) => $t->statusFor($sender) === 'approved');
 
         if (! $template) {
+            if ($candidates->isNotEmpty()) {
+                return ApiResponse::error(
+                    "Template \"{$data['template']}\" is approved on another WhatsApp Business Account, not the one {$sender->phone_number} belongs to, "
+                    .'so WhatsApp would reject this message. Submit the template for this number (POST /templates/{id}/submit with phone_number_id) '
+                    .'or send from a number on the account where it is approved.',
+                    422,
+                    ['template' => ['not_approved_for_sender']]
+                );
+            }
+
             return ApiResponse::error("Approved template \"{$data['template']}\" not found.", 404);
         }
 
@@ -103,7 +123,7 @@ class MessageController extends ApiController
                 'template_components' => $components,
                 'reference' => $data['reference'] ?? null,
             ]),
-        ]);
+        ], $sender);
     }
 
     /**
@@ -122,12 +142,12 @@ class MessageController extends ApiController
      * @param  array<string, mixed>  $data  Validated request data.
      * @param  array<string, mixed>  $attributes  Message attributes.
      */
-    protected function queue(Request $request, array $data, array $attributes)
+    protected function queue(Request $request, array $data, array $attributes, ?WhatsAppPhoneNumber $sender = null)
     {
         $company = $this->company($request);
 
         try {
-            $sender = $this->outbound->resolveSender($company, $data['phone_number_id'] ?? null);
+            $sender ??= $this->outbound->resolveSender($company, $data['phone_number_id'] ?? null, $this->apiKey($request));
             $contact = $this->outbound->contactFor($company, $data['to'], $data['name'] ?? null);
         } catch (RuntimeException $e) {
             return ApiResponse::error($e->getMessage(), 422);
@@ -162,6 +182,13 @@ class MessageController extends ApiController
             'id' => $message->id,
             'whatsapp_message_id' => $message->whatsapp_message_id,
             'to' => $message->contact?->phone,
+            // The WhatsApp number the message goes out from.
+            'from' => $message->whatsappPhoneNumber ? [
+                'id' => $message->whatsappPhoneNumber->id,
+                'phone_number_id' => $message->whatsappPhoneNumber->phone_number_id,
+                'phone_number' => $message->whatsappPhoneNumber->phone_number,
+                'display_name' => $message->whatsappPhoneNumber->display_name,
+            ] : null,
             'type' => $message->type,
             'status' => $message->status,
             'body' => $message->body,
