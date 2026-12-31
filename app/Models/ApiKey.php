@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToCompany;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class ApiKey extends Model
 {
-    use \App\Models\Concerns\BelongsToCompany, HasFactory;
+    use BelongsToCompany, HasFactory;
 
     protected $fillable = [
         'company_id',
@@ -20,6 +21,7 @@ class ApiKey extends Model
         'expires_at',
         'last_used_at',
         'allowed_ips',
+        'whatsapp_phone_number_id',
         'metadata',
     ];
 
@@ -38,6 +40,15 @@ class ApiKey extends Model
     public function company()
     {
         return $this->belongsTo(Company::class);
+    }
+
+    /**
+     * Number this key sends from when a request names none (empty means the
+     * company's default sender).
+     */
+    public function senderNumber()
+    {
+        return $this->belongsTo(WhatsAppPhoneNumber::class, 'whatsapp_phone_number_id');
     }
 
     /**

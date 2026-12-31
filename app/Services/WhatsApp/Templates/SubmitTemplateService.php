@@ -49,15 +49,19 @@ class SubmitTemplateService
             $components
         );
 
-        $template->update([
+        $template->fill([
             'name' => $name,
-            'whatsapp_template_id' => $response['id'] ?? $template->whatsapp_template_id,
-            'status' => $this->mapStatus($response['status'] ?? 'PENDING'),
             'category' => strtolower($response['category'] ?? $template->category),
             'components' => $components,
             'rejection_reason' => null,
             'synced_at' => now(),
         ]);
+        $template->recordAccount(
+            $account->id,
+            isset($response['id']) ? (string) $response['id'] : $template->whatsapp_template_id,
+            $this->mapStatus($response['status'] ?? 'PENDING'),
+        );
+        $template->save();
 
         return $template;
     }

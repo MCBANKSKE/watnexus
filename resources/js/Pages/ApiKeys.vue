@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, watch, computed } from 'vue'
 import { Head, useForm, router } from '@inertiajs/vue3'
 import { Plus, Zap, RotateCw, Ban, Check, Trash2, Copy, BookOpen } from 'lucide-vue-next'
 import PageHeader from '../Components/PageHeader.vue'
@@ -12,13 +12,16 @@ import { confirm } from '../lib/confirm'
 import { toast } from '../lib/toast'
 import { ago, date } from '../lib/format'
 
-const props = defineProps({ keys: Array, permissionOptions: Array, webhook: Object, newKey: String, docsUrl: String })
+const props = defineProps({ keys: Array, senderOptions: Array, permissionOptions: Array, webhook: Object, newKey: String, docsUrl: String })
 const opts = { preserveScroll: true }
 const creating = ref(false)
 const hooking = ref(false)
 const shownKey = ref(props.newKey)
 watch(() => props.newKey, (k) => k && (shownKey.value = k))
-const form = useForm({ name: '', full_access: true, permissions: [], allowed_ips: '', expires_in_days: '' })
+const form = useForm({ name: '', full_access: true, permissions: [], allowed_ips: '', expires_in_days: '', sender_id: '' })
+// "" = the company's default sender (Phone numbers page).
+const senderChoices = computed(() => [{ value: '', label: 'Default sender (set on Phone numbers)' }, ...props.senderOptions.map((o) => ({ value: o.value, label: o.account ? `${o.label} · ${o.account}` : o.label }))])
+function setSender(k, id) { router.post(`/admin/api-keys/${k.id}/sender`, { sender_id: id || null }, opts) }
 const hook = useForm({ ...props.webhook })
 
 function create() { form.post('/admin/api-keys', { ...opts, onSuccess: () => { creating.value = false; form.reset() } }) }
@@ -39,11 +42,18 @@ function copy(t) { navigator.clipboard?.writeText(t); toast('Copied') }
     <div class="card overflow-x-auto">
         <EmptyState v-if="!keys.length" title="No API keys yet" hint="Create a key to call the WatNexus API from your website or app." />
         <table v-else class="w-full text-sm">
-            <thead><tr><th class="th">Name</th><th class="th">Key</th><th class="th hidden md:table-cell">Permissions</th><th class="th">Status</th><th class="th hidden lg:table-cell">Last used</th><th class="th hidden lg:table-cell">Expires</th><th class="th"></th></tr></thead>
+            <thead><tr><th class="th">Name</th><th class="th">Key</th><th class="th">Sends from</th><th class="th hidden md:table-cell">Permissions</th><th class="th">Status</th><th class="th hidden lg:table-cell">Last used</th><th class="th hidden lg:table-cell">Expires</th><th class="th"></th></tr></thead>
             <tbody>
                 <tr v-for="k in keys" :key="k.id" class="border-t border-gray-100 dark:border-gray-800">
                     <td class="td font-medium">{{ k.name }}<p v-if="k.creator" class="text-xs font-normal text-gray-500">by {{ k.creator }}</p></td>
                     <td class="td font-mono text-xs">{{ k.prefix }}.••••••••</td>
+                    <td class="td">
+                        <select v-if="senderOptions.length > 1 || k.sender_id" class="input py-1 text-xs" :value="k.sender_id ?? ''" :aria-label="`Number ${k.name} sends from`" @change="setSender(k, $event.target.value)">
+                            <option v-for="o in senderChoices" :key="o.value" :value="o.value">{{ o.label }}</option>
+                        </select>
+                        <span v-else class="text-xs text-gray-500">Default sender</span>
+                        <p v-if="k.sender && k.sender.includes('not connected')" class="mt-1 text-xs text-amber-600">{{ k.sender }}</p>
+                    </td>
                     <td class="td hidden md:table-cell"><div class="flex flex-wrap gap-1"><span v-for="p in k.permissions" :key="p" class="rounded-full bg-gray-100 px-2 py-0.5 text-xs dark:bg-gray-800">{{ p }}</span></div></td>
                     <td class="td"><StatusBadge :status="k.active ? 'active' : 'inactive'" :label="k.active ? 'Active' : 'Revoked'" /></td>
                     <td class="td hidden text-gray-500 lg:table-cell">{{ k.last_used_at ? ago(k.last_used_at) : 'Never' }}</td>
@@ -74,6 +84,7 @@ function copy(t) { navigator.clipboard?.writeText(t); toast('Copied') }
                 </div>
                 <p v-if="form.errors.permissions" class="error">{{ form.errors.permissions }}</p>
             </div>
+            <Field v-if="senderOptions.length > 1" v-model="form.sender_id" type="select" :options="senderChoices" label="Send from" hint="The WhatsApp number this key's messages go out from when a request doesn't name one (phone_number_id). Templates must be approved on that number's business account." :error="form.errors.sender_id" />
             <Field v-model="form.allowed_ips" label="Allowed IPs (optional)" placeholder="203.0.113.10, 203.0.113.0/24" hint="Separate with commas. Leave empty to allow any IP." />
             <Field v-model="form.expires_in_days" type="number" :min="1" label="Expires after (days, optional)" />
         </form>

@@ -26,6 +26,7 @@ Route::middleware('company.admin')->group(function () {
     Route::post('api-keys', [Panel\ApiKeyController::class, 'store'])->name('api-keys.store');
     Route::post('api-keys/webhook', [Panel\ApiKeyController::class, 'webhook'])->name('api-keys.webhook');
     Route::post('api-keys/{key}/rotate', [Panel\ApiKeyController::class, 'rotate'])->name('api-keys.rotate');
+    Route::post('api-keys/{key}/sender', [Panel\ApiKeyController::class, 'sender'])->name('api-keys.sender');
     Route::post('api-keys/{key}/toggle', [Panel\ApiKeyController::class, 'toggle'])->name('api-keys.toggle');
     Route::delete('api-keys/{key}', [Panel\ApiKeyController::class, 'destroy'])->name('api-keys.destroy');
 });

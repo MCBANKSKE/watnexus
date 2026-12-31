@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Panel;
 
 use App\Http\Controllers\Controller;
+use App\Models\ApiKey;
 use App\Models\WhatsAppPhoneNumber;
 use App\Services\Billing\BillingService;
 use App\Services\WhatsApp\Calling\CallService;
@@ -19,6 +20,9 @@ class PhoneNumberController extends Controller
         $company = $request->attributes->get('company');
         $included = $company ? $billing->includedNumberIds($company) : [];
 
+        $keyNames = ApiKey::query()->whereNotNull('whatsapp_phone_number_id')->get(['name', 'whatsapp_phone_number_id'])
+            ->groupBy('whatsapp_phone_number_id')->map(fn ($keys) => $keys->pluck('name'));
+
         $numbers = WhatsAppPhoneNumber::query()->with('whatsappAccount:id,name')->withCount('conversations')
             ->orderByDesc('is_default')->orderBy('phone_number')->get()
             ->map(fn (WhatsAppPhoneNumber $n) => [
@@ -34,6 +38,8 @@ class PhoneNumberController extends Controller
                 'account' => $n->whatsappAccount?->name,
                 'chats' => (int) $n->conversations_count,
                 'is_default' => (bool) $n->is_default,
+                // API keys set to send from this number instead of the default.
+                'api_keys' => $keyNames->get($n->id, collect())->values(),
                 'calling_enabled' => (bool) ($n->metadata['calling_enabled'] ?? false),
                 'coexistence' => CoexistenceSyncService::isCoexistence($n),
                 'app_sync' => static::syncLabel($n),

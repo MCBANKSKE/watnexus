@@ -36,9 +36,7 @@ class SyncTemplatesService
             ]);
 
             $model->fill([
-                'whatsapp_template_id' => $template['id'] ?? null,
                 'category' => $this->normalizeCategory($template['category'] ?? 'utility'),
-                'status' => $this->normalizeStatus($template['status'] ?? 'pending'),
                 'body' => $byType->get('BODY')['text'] ?? '',
                 'header' => $header ? array_filter([
                     'type' => strtolower($header['format'] ?? 'text'),
@@ -51,8 +49,15 @@ class SyncTemplatesService
                     ? $template['rejected_reason']
                     : null,
                 'synced_at' => now(),
-                'metadata' => array_merge($model->metadata ?? [], ['whatsapp_account_id' => $account->id]),
             ]);
+
+            // Remember this account's copy; a company with numbers on two
+            // business accounts can have the template on one and not the other.
+            $model->recordAccount(
+                $account->id,
+                isset($template['id']) ? (string) $template['id'] : null,
+                $this->normalizeStatus($template['status'] ?? 'pending'),
+            );
 
             $model->save();
             $saved[] = $model;

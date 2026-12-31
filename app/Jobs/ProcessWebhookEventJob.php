@@ -396,12 +396,32 @@ class ProcessWebhookEventJob implements ShouldQueue
             default => 'pending',
         };
 
-        MessageTemplate::withoutGlobalScopes()
-            ->where('whatsapp_template_id', (string) $value['message_template_id'])
-            ->update([
-                'status' => $status,
-                'rejection_reason' => ($value['reason'] ?? 'NONE') !== 'NONE' ? $value['reason'] : null,
-                'synced_at' => now(),
-            ]);
+        $metaId = (string) $value['message_template_id'];
+        $reason = ($value['reason'] ?? 'NONE') !== 'NONE' ? $value['reason'] : null;
+
+        // The id may be the row's latest copy or one kept per business account.
+        $templates = MessageTemplate::withoutGlobalScopes()
+            ->where('whatsapp_template_id', $metaId)
+            ->orWhere('metadata', 'like', '%"'.$metaId.'"%')
+            ->get();
+
+        foreach ($templates as $template) {
+            $accountId = collect($template->accountStatuses())
+                ->search(fn ($a) => (string) ($a['template_id'] ?? '') === $metaId);
+
+            if ($accountId === false && $template->whatsapp_template_id !== $metaId) {
+                continue;
+            }
+
+            if ($accountId !== false) {
+                $template->recordAccount((int) $accountId, $metaId, $status, false);
+            } else {
+                $template->status = $status;
+            }
+
+            $template->rejection_reason = $reason;
+            $template->synced_at = now();
+            $template->save();
+        }
     }
 }

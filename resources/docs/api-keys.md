@@ -9,7 +9,8 @@ Your systems authenticate to WatNexus with an API key. Manage keys at **Settings
 3. Leave **Full access** on, or turn it off and tick only the permissions this system needs.
 4. Optional: **Allowed IPs** — single IPs (`203.0.113.10`) or ranges (`203.0.113.0/24`). Requests from other IPs are refused.
 5. Optional: **Expires after** a number of days.
-6. Click submit and **copy the key from the notification immediately** — it's shown only once.
+6. Optional, with more than one number: **Send from** — the WhatsApp number this key's messages go out from when a request doesn't name one. You can change it later in the key's row. See [Phone numbers](/docs/phone-numbers) for how the number is chosen.
+7. Click submit and **copy the key from the notification immediately** — it's shown only once.
 
 Keys look like `wax_AbCdEfGhIjKl.4f9…`. Store them in environment variables or a secrets manager, never in front-end code or Git.
 

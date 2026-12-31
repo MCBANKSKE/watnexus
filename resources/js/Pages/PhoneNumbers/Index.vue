@@ -52,7 +52,7 @@ const qualityTone = { GREEN: 'bg-green-500', YELLOW: 'bg-amber-400', ORANGE: 'bg
         <div v-for="n in numbers" :key="n.id" class="card p-5">
             <div class="flex items-start justify-between gap-3">
                 <div class="min-w-0">
-                    <p class="flex items-center gap-2 text-lg font-semibold">{{ n.phone_number }} <span v-if="n.is_default" class="rounded bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">Default</span></p>
+                    <p class="flex items-center gap-2 text-lg font-semibold">{{ n.phone_number }} <span v-if="n.is_default" class="rounded bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">Default sender</span></p>
                     <p class="truncate text-sm text-gray-500">{{ n.display_name || 'No verified name' }} · {{ n.account }}</p>
                 </div>
                 <div class="flex flex-col items-end gap-1">
@@ -69,6 +69,8 @@ const qualityTone = { GREEN: 'bg-green-500', YELLOW: 'bg-amber-400', ORANGE: 'bg
                 <span class="flex items-center gap-2"><Phone class="size-4 text-gray-500" /> WhatsApp calls <strong :class="n.calling_enabled ? 'text-brand-700 dark:text-brand-400' : 'text-gray-500'">{{ n.calling_enabled ? 'On' : 'Off' }}</strong></span>
                 <Btn size="sm" :variant="n.calling_enabled ? 'secondary' : 'primary'" :icon="n.calling_enabled ? PhoneOff : Phone" :disabled="n.status !== 'connected'" @click="toggleCalls(n)">{{ n.calling_enabled ? 'Turn off' : 'Turn on' }}</Btn>
             </div>
+            <p v-if="n.is_default && numbers.length > 1" class="mt-3 flex items-center gap-1.5 text-xs text-gray-500"><Info class="size-3.5" /> API messages and OTP codes go from this number unless the request or the API key picks another.</p>
+            <p v-if="n.api_keys?.length" class="mt-3 flex items-center gap-1.5 text-xs text-gray-500"><Info class="size-3.5" /> API keys that send from this number: <strong>{{ n.api_keys.join(', ') }}</strong></p>
             <p v-if="n.app_sync" class="mt-3 flex items-center gap-1.5 text-xs text-gray-500"><Info class="size-3.5" /> WhatsApp Business app import: <strong>{{ n.app_sync }}</strong></p>
             <div class="mt-4 flex flex-wrap gap-2">
                 <Btn size="sm" variant="secondary" :icon="QrCode" @click="openLink(n)">Chat link &amp; QR</Btn>

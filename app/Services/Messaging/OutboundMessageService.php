@@ -3,6 +3,7 @@
 namespace App\Services\Messaging;
 
 use App\Jobs\SendWhatsAppMessageJob;
+use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Conversation;
@@ -19,10 +20,12 @@ use RuntimeException;
 class OutboundMessageService
 {
     /**
-     * Pick the sending number: an explicit one (must belong to the company
-     * and be connected), otherwise the company default.
+     * Pick the sending number, in this order:
+     *  1. the number the request names (must belong to the company and be connected),
+     *  2. the API key's own "Send from" number, while it is connected,
+     *  3. the company's default sender, then its oldest connected number.
      */
-    public function resolveSender(Company $company, int|string|null $phoneNumberId = null): WhatsAppPhoneNumber
+    public function resolveSender(Company $company, int|string|null $phoneNumberId = null, ?ApiKey $key = null): WhatsAppPhoneNumber
     {
         $query = WhatsAppPhoneNumber::withoutGlobalScope(CompanyScope::class)
             ->where('company_id', $company->id)
@@ -40,6 +43,14 @@ class OutboundMessageService
             }
 
             return $number;
+        }
+
+        if ($key?->whatsapp_phone_number_id) {
+            $number = (clone $query)->whereKey($key->whatsapp_phone_number_id)->first();
+
+            if ($number) {
+                return $number;
+            }
         }
 
         $number = $query->orderByDesc('is_default')->orderBy('id')->first();

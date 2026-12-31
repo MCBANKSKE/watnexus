@@ -79,7 +79,18 @@ Every send endpoint refuses a contact whose status is `blocked` with `422` → `
 Permission `messages.read`. Returns status (`queued`, `sending`, `sent`, `delivered`, `read`, `failed`), timestamps, `error` and status `history`.
 
 ### GET `/phone-numbers`
-Permission `messages.read`. Your sender numbers with `status`, `is_default`, quality rating and messaging tier.
+Permission `messages.read`. Your sender numbers with `status`, `is_default`, `sends_by_default` (the number this API key sends from when a request names none), `business_account` (numbers on the same business account share templates), quality rating and messaging tier.
+
+### Which number sends my messages?
+If your company has more than one WhatsApp number, every send (messages and OTP) picks its number in this order:
+
+1. `phone_number_id` in the request (our `id` or Meta's phone number ID), if that number is connected.
+2. The API key's own **Send from** number (Settings → API keys), while that number is connected.
+3. Your **default sender** (Phone numbers → *Make default*), then your oldest connected number.
+
+Every message response has `from` with the number used (`id`, `phone_number_id`, `phone_number`, `display_name`), and `GET /phone-numbers` marks it with `sends_by_default`.
+
+Templates are approved per WhatsApp Business Account. Two numbers on the same account share templates; a number on another account needs the template approved there too. If you send a template from a number whose account doesn't have it, the API answers `422` with `errors.template = ["not_approved_for_sender"]` instead of letting WhatsApp reject it. Fix it by submitting the template for that number (`POST /templates/{id}/submit` with `phone_number_id`) or by sending from a number on the account where it is approved.
 
 ## Webhooks to your system
 
@@ -118,12 +129,12 @@ if (! hash_equals($expected, $_SERVER['HTTP_X_WATNEXUS_SIGNATURE'] ?? '')) { htt
 
 ## Templates
 
-- `GET /templates` (`templates.read`) — list with `status` (`draft`, `pending`, `approved`, `rejected`, `paused`, `disabled`).
-- `GET /templates/{id}`
+- `GET /templates` (`templates.read`) — list with `status` (`draft`, `pending`, `approved`, `rejected`, `paused`, `disabled`). `status` reads `approved` while any of your business accounts has it approved; `business_accounts` lists its status on each account, and `status_for_sender` is its status for the number you'd send from (`?phone_number_id=…`, else this key's sending number), `missing` when that number's account doesn't have it.
+- `GET /templates/{id}` (same fields)
 - `POST /templates` (`templates.create`) — creates a local draft: `name`, `language`, `category` (`marketing|utility|authentication`), `body`, optional `header`, `footer`, `buttons`, `variables` (sample values).
   - `header`: `{"type": "text", "text": "Your order"}`, or a media header `{"type": "document"}` / `{"type": "image", "url": "https://…/sample.jpg"}` / `{"type": "video", "url": "https://…/sample.mp4"}`. `url` is the sample Meta reviews the template with (https only); a document without one gets a one-page sample PDF. When sending, pass the real file as `header_media_url`.
 - `PUT /templates/{id}` (`templates.create`) — changes a `draft` or `rejected` template (any of `language`, `category`, `body`, `header`, `footer`, `buttons`, `variables`; the name stays). A rejected template becomes a draft again, ready to resubmit.
-- `POST /templates/{id}/submit` (`templates.submit`) — submits a `draft` or `rejected` template to Meta for review (same as *Submit* in the dashboard). For a media header the sample is uploaded to Meta first (Resumable Upload API; needs `WHATSAPP_APP_ID`). Returns the template with `status: pending` (or `approved`/`rejected` if Meta decided at once); approval updates arrive by webhook and the hourly sync.
+- `POST /templates/{id}/submit` (`templates.submit`) — submits a `draft` or `rejected` template to Meta for review (same as *Submit* in the dashboard). Optional `phone_number_id` submits it to that number's business account (also allowed when the template is `missing` there but approved on another account); otherwise it goes to your first connected account. For a media header the sample is uploaded to Meta first (Resumable Upload API; needs `WHATSAPP_APP_ID`). Returns the template with `status: pending` (or `approved`/`rejected` if Meta decided at once); approval updates arrive by webhook and the hourly sync.
 
 ```json
 {"name": "order_invoice", "language": "en", "category": "utility",
