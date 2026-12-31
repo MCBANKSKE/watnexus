@@ -6,11 +6,13 @@ use App\Jobs\DispatchCampaignJob;
 use App\Jobs\FinalizeCampaignJob;
 use App\Jobs\SendWhatsAppMessageJob;
 use App\Models\Campaign;
+use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\Scopes\CompanyScope;
 use App\Models\WhatsAppPhoneNumber;
+use App\Services\Billing\BillingService;
 use App\Services\Messaging\TemplateComponentBuilder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -44,12 +46,12 @@ class SendCampaignService
             throw new RuntimeException('Campaign has already been dispatched.');
         }
 
-        if (\App\Models\Company::find($campaign->company_id)?->isSuspended()) {
+        if (Company::find($campaign->company_id)?->isSuspended()) {
             throw new RuntimeException('This account is suspended.');
         }
 
-        if ($company = \App\Models\Company::find($campaign->company_id)) {
-            app(\App\Services\Billing\BillingService::class)->ensureCanSend($company);
+        if ($company = Company::find($campaign->company_id)) {
+            app(BillingService::class)->ensureCanSend($company);
         }
 
         $template = $campaign->messageTemplate()->withoutGlobalScopes()->first();
@@ -60,8 +62,14 @@ class SendCampaignService
 
         $phoneNumber = $this->resolvePhoneNumber($campaign);
 
+        // Templates are approved per business account, so check the account
+        // of the number the campaign sends from.
+        if ($template->statusFor($phoneNumber) !== 'approved') {
+            throw new RuntimeException("Template \"{$template->name}\" is not approved on the WhatsApp Business Account of {$phoneNumber->phone_number}. Submit it for that number, or send the campaign from a number on the account where it is approved.");
+        }
+
         if ($company) {
-            app(\App\Services\Billing\BillingService::class)->ensureNumberIncluded($company, $phoneNumber);
+            app(BillingService::class)->ensureNumberIncluded($company, $phoneNumber);
         }
 
         // Fail fast if the variables do not fit the template.

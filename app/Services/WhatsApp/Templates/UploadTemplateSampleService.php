@@ -4,6 +4,7 @@ namespace App\Services\WhatsApp\Templates;
 
 use App\Models\WhatsAppAccount;
 use App\Services\WhatsApp\Concerns\InteractsWithWhatsAppApi;
+use Closure;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -67,18 +68,12 @@ class UploadTemplateSampleService
     public function sampleFor(string $format, ?string $url): array
     {
         if (filled($url)) {
-            if (! str_starts_with((string) $url, 'https://')) {
-                throw new RuntimeException('The header sample link must start with https://.');
-            }
-            $response = Http::timeout(30)->withOptions(['allow_redirects' => false])->get($url);
-            if (! $response->successful() || $response->body() === '') {
-                throw new RuntimeException("Could not download the header sample from {$url}.");
-            }
-            $mime = strtok((string) $response->header('Content-Type'), ';') ?: match ($format) {
+            [$body, $type] = $this->download((string) $url);
+            $mime = strtok($type, ';') ?: match ($format) {
                 'IMAGE' => 'image/jpeg', 'VIDEO' => 'video/mp4', default => 'application/pdf',
             };
 
-            return [$response->body(), trim($mime), basename((string) parse_url($url, PHP_URL_PATH)) ?: 'sample'];
+            return [$body, trim($mime), basename((string) parse_url($url, PHP_URL_PATH)) ?: 'sample'];
         }
 
         if ($format === 'DOCUMENT') {
@@ -86,6 +81,107 @@ class UploadTemplateSampleService
         }
 
         throw new RuntimeException("A template with an {$format} header needs a sample file link (header url).");
+    }
+
+    /**
+     * Looks a host up in DNS. Tests replace it.
+     *
+     * @var (Closure(string): array<int, string>)|null
+     */
+    public static ?Closure $resolver = null;
+
+    /**
+     * Download a caller's sample link safely: https only, to a public
+     * address (no loopback, private, link-local or other reserved range,
+     * checked after DNS and pinned for the request so DNS can't change in
+     * between), no redirects, and never more than 16 MB read into memory.
+     *
+     * @return array{0: string, 1: string} [content, Content-Type]
+     */
+    protected function download(string $url): array
+    {
+        $parts = parse_url($url);
+        $host = strtolower(trim((string) ($parts['host'] ?? ''), '[]'));
+        if (($parts['scheme'] ?? '') !== 'https' || $host === '' || isset($parts['user']) || isset($parts['pass'])) {
+            throw new RuntimeException('The header sample link must be a plain https:// link.');
+        }
+        $port = (int) ($parts['port'] ?? 443);
+        $ip = $this->publicAddress($host);
+
+        $response = Http::timeout(30)->withOptions([
+            'allow_redirects' => false,
+            'stream' => true,
+            'curl' => [CURLOPT_RESOLVE => [$host.':'.$port.':'.(str_contains($ip, ':') ? '['.$ip.']' : $ip)]],
+        ])->get($url);
+
+        if (! $response->successful()) {
+            throw new RuntimeException("Could not download the header sample from {$url}.");
+        }
+        if ((int) $response->header('Content-Length') > $this->maxFileSize) {
+            throw new RuntimeException('The header sample is larger than 16 MB.');
+        }
+
+        $stream = $response->toPsrResponse()->getBody();
+        $body = '';
+        while (! $stream->eof()) {
+            $body .= $stream->read(1024 * 1024);
+            if (strlen($body) > $this->maxFileSize) {
+                $stream->close();
+                throw new RuntimeException('The header sample is larger than 16 MB.');
+            }
+        }
+        if ($body === '') {
+            throw new RuntimeException("The header sample at {$url} is empty.");
+        }
+
+        return [$body, (string) $response->header('Content-Type')];
+    }
+
+    /** The host's address, if every address it resolves to is public. */
+    protected function publicAddress(string $host): string
+    {
+        $addresses = filter_var($host, FILTER_VALIDATE_IP)
+            ? [$host]
+            : (static::$resolver ? (static::$resolver)($host) : static::lookup($host));
+
+        if (! $addresses) {
+            throw new RuntimeException("Could not find the server for the header sample link ({$host}).");
+        }
+        foreach ($addresses as $address) {
+            if (! static::isPublic($address)) {
+                throw new RuntimeException('The header sample link must point to a public server.');
+            }
+        }
+
+        return $addresses[0];
+    }
+
+    /** @return array<int, string> */
+    protected static function lookup(string $host): array
+    {
+        $v4 = gethostbynamel($host) ?: [];
+        $v6 = array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6');
+
+        return array_values(array_merge($v4, $v6));
+    }
+
+    public static function isPublic(string $ip): bool
+    {
+        // An IPv4 address written as IPv6 (::ffff:10.0.0.1) is checked as IPv4.
+        if (preg_match('/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i', $ip, $m)) {
+            $ip = $m[1];
+        }
+        if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            return false;
+        }
+        $long = ip2long($ip);
+        if ($long !== false) {
+            // Carrier-grade NAT (100.64.0.0/10), not covered by the flags above.
+            return ($long & 0xFFC00000) !== (ip2long('100.64.0.0') & 0xFFC00000);
+        }
+
+        // IPv6 unique-local (fc00::/7) and link-local (fe80::/10).
+        return ! preg_match('/^(f[cd]|fe[89ab])/i', $ip);
     }
 
     /** A minimal, valid one-page PDF. */
@@ -98,7 +194,7 @@ class UploadTemplateSampleService
             null, // content stream, below
             '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
         ];
-        $stream = "BT /F1 24 Tf 72 760 Td (Sample document) Tj ET";
+        $stream = 'BT /F1 24 Tf 72 760 Td (Sample document) Tj ET';
         $objects[3] = '<< /Length '.strlen($stream)." >>\nstream\n{$stream}\nendstream";
 
         $pdf = "%PDF-1.4\n";
