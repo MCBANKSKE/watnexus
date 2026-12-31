@@ -124,6 +124,9 @@ Route::prefix('v1')
                 Route::get('{template}', 'show')
                     ->middleware('api.key.permission:templates.read')
                     ->name('api.v1.templates.show');
+                Route::put('{template}', 'update')
+                    ->middleware('api.key.permission:templates.create')
+                    ->name('api.v1.templates.update');
                 Route::post('{template}/submit', 'submit')
                     ->middleware('api.key.permission:templates.submit')
                     ->name('api.v1.templates.submit');

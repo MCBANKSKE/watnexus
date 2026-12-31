@@ -21,6 +21,20 @@ class StoreTemplateRequest extends FormRequest
      */
     public function rules(): array
     {
+        // PUT /templates/{id}: change only what is sent; the name stays.
+        if ($this->isMethod('put')) {
+            return array_map(
+                fn (array $rules) => array_values(array_map(fn ($r) => $r === 'required' ? 'sometimes' : $r, $rules)),
+                array_diff_key($this->createRules(), ['name' => true])
+            );
+        }
+
+        return $this->createRules();
+    }
+
+    /** @return array<string, mixed> */
+    protected function createRules(): array
+    {
         return [
             'name' => ['required', 'string', 'regex:/^[a-z0-9_]+$/i', 'max:255'],
             'language' => ['required', 'string', 'size:2'],

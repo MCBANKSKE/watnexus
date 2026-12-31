@@ -48,6 +48,29 @@ class TemplateController extends ApiController
     }
 
     /**
+     * Change a draft (or rejected) template before it is (re)submitted.
+     * Only the fields sent are changed.
+     */
+    public function update(StoreTemplateRequest $request, MessageTemplate $template)
+    {
+        if ($template->company_id !== $this->company($request)->id) {
+            return ApiResponse::error('Template not found.', 404);
+        }
+        if (! in_array($template->status, ['draft', 'rejected'], true)) {
+            return ApiResponse::error('Only draft or rejected templates can be changed (this one is '.$template->status.').', 422);
+        }
+
+        $data = $request->validated();
+        $template->update(array_intersect_key($data, array_flip(['language', 'category', 'body', 'header', 'footer', 'buttons', 'variables'])) + [
+            // A rejected template is a draft again once it is changed.
+            'status' => 'draft',
+            'rejection_reason' => null,
+        ]);
+
+        return ApiResponse::data($template->fresh(), 'Template updated.');
+    }
+
+    /**
      * Submit a draft (or rejected) template to Meta for review. A document,
      * image or video header gets its sample uploaded to Meta first.
      */
