@@ -62,7 +62,13 @@ class TemplateController extends Controller
     public function update(Request $request, MessageTemplate $template)
     {
         abort_unless($this->editable($template), 403, 'Only drafts and rejected templates can be edited.');
-        $template->update($this->validated($request));
+        $data = $this->validated($request);
+        // The form edits text headers only: keep a document, image or video
+        // header made through the API when the header field is left empty.
+        if (! $data['header'] && is_array($template->header) && in_array(strtolower((string) ($template->header['type'] ?? '')), ['document', 'image', 'video'], true)) {
+            $data['header'] = $template->header;
+        }
+        $template->update($data);
 
         return redirect()->route('app.templates.show', $template)->with('success', 'Template saved');
     }

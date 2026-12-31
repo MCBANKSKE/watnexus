@@ -27,6 +27,10 @@ class StoreTemplateRequest extends FormRequest
             'category' => ['required', 'string', 'in:authentication,utility,marketing'],
             'body' => ['required', 'string', 'max:4096'],
             'header' => ['nullable', 'array'],
+            'header.type' => ['nullable', 'string', 'in:text,document,image,video'],
+            'header.text' => ['nullable', 'required_if:header.type,text', 'string', 'max:60'],
+            // Sample file Meta reviews a media header with (optional for documents).
+            'header.url' => ['nullable', 'url:https', 'max:2000'],
             'footer' => ['nullable', 'string', 'max:1024'],
             'buttons' => ['nullable', 'array'],
             'variables' => ['nullable', 'array'],

@@ -31,7 +31,7 @@ The `X-API-Key: wax_...` header also works.
 | `messages.send` | Send text, media and template messages |
 | `messages.read` | Read message status, list phone numbers |
 | `otp.generate` / `otp.verify` | Send and verify OTP codes |
-| `templates.read` / `templates.create` | List templates / create drafts |
+| `templates.read` / `templates.create` / `templates.submit` | List templates / create drafts / submit drafts to Meta |
 | `contacts.read` / `contacts.create` | List / create and update contacts |
 | `campaigns.read` / `campaigns.create` / `campaigns.send` | Read, create/edit and send campaigns |
 
