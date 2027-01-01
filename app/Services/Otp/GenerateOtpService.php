@@ -4,6 +4,7 @@ namespace App\Services\Otp;
 
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\Message;
 use App\Models\MessageTemplate;
 use App\Models\OtpVerification;
 use App\Models\Scopes\CompanyScope;
@@ -31,7 +32,7 @@ class GenerateOtpService
     ) {}
 
     /**
-     * @return array{verification: OtpVerification, message: \App\Models\Message|null, plain_code?: string}
+     * @return array{verification: OtpVerification, message: Message|null, plain_code?: string}
      */
     public function handle(
         Company $company,
@@ -63,8 +64,8 @@ class GenerateOtpService
             throw new OtpThrottledException('Too many codes requested for this number. Try again in a few minutes.');
         }
 
-        $template = $deliver ? $this->resolveTemplate($company, $templateName, $language) : null;
         $sender = $deliver ? ($phoneNumber ?? $this->outbound->resolveSender($company)) : $phoneNumber;
+        $template = $deliver ? $this->resolveTemplate($company, $templateName, $language, $sender) : null;
 
         $code = $this->generateCode($length);
 
@@ -133,7 +134,7 @@ class GenerateOtpService
     /**
      * The named template, or the company's approved authentication template.
      */
-    protected function resolveTemplate(Company $company, ?string $name, ?string $language): MessageTemplate
+    protected function resolveTemplate(Company $company, ?string $name, ?string $language, ?WhatsAppPhoneNumber $sender = null): MessageTemplate
     {
         $query = MessageTemplate::withoutGlobalScope(CompanyScope::class)
             ->where('company_id', $company->id)
@@ -149,7 +150,17 @@ class GenerateOtpService
             $query->orderByRaw('case when language = ? then 0 else 1 end', [$language]);
         }
 
-        $template = $query->orderBy('id')->first();
+        $candidates = $query->orderBy('id')->get();
+        // Templates are approved per business account: it must be approved
+        // on the account of the number the code goes from.
+        $template = $sender
+            ? $candidates->first(fn (MessageTemplate $t) => $t->statusFor($sender) === 'approved')
+            : $candidates->first();
+
+        if (! $template && $candidates->isNotEmpty()) {
+            throw new RuntimeException(($name ? "Template \"{$name}\"" : 'Your authentication template')
+                ." is approved on another WhatsApp Business Account, not the one {$sender?->phone_number} belongs to. Submit it for this number or send from a number on the account where it is approved.");
+        }
 
         if (! $template) {
             throw new RuntimeException($name

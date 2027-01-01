@@ -60,9 +60,10 @@ class TemplateComponentBuilder
         $format = $template->headerFormat();
 
         if (in_array($format, ['IMAGE', 'VIDEO', 'DOCUMENT'], true)) {
-            $media = $headerMediaUrl
-                ?? ($template->component('HEADER')['example']['header_handle'][0] ?? null)
-                ?? ($template->header['url'] ?? null);
+            // The example's header_handle is only Meta's review sample, never a
+            // usable media id, so a send needs a link: the caller's, else the
+            // template's own sample link.
+            $media = $headerMediaUrl ?: ($template->header['url'] ?? null);
 
             if (! $media) {
                 throw new InvalidArgumentException("Template \"{$template->name}\" has a {$format} header; provide a header media URL.");

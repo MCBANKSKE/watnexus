@@ -70,8 +70,12 @@ class TemplateController extends ApiController
             return ApiResponse::error('Only draft or rejected templates can be changed (this one is '.$template->status.').', 422);
         }
 
-        $data = $request->validated();
-        $template->update(array_intersect_key($data, array_flip(['language', 'category', 'body', 'header', 'footer', 'buttons', 'variables'])) + [
+        $changes = array_intersect_key($request->validated(), array_flip(['language', 'category', 'body', 'header', 'footer', 'buttons', 'variables']));
+        if (! $changes) {
+            // Nothing to change: keep a rejected template's reason from Meta.
+            return ApiResponse::error('Send at least one field to change (language, category, body, header, footer, buttons or variables).', 422);
+        }
+        $template->update($changes + [
             // A rejected template is a draft again once it is changed.
             'status' => 'draft',
             'rejection_reason' => null,
